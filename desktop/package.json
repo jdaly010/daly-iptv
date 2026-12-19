@@ -1,0 +1,44 @@
+{
+  "name": "daly-iptv-desktop",
+  "version": "1.0.0",
+  "description": "Daly IPTV player for PC",
+  "main": "main.js",
+  "author": "Daly IPTV",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win portable nsis",
+    "build:mac": "electron-builder --mac dmg",
+    "build:linux": "electron-builder --linux AppImage"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.dalyiptv.desktop",
+    "productName": "Daly IPTV",
+    "files": [
+      "main.js",
+      "app/**/*"
+    ],
+    "win": {
+      "icon": "icon.png"
+    },
+    "mac": {
+      "icon": "icon.png",
+      "category": "public.app-category.entertainment"
+    },
+    "linux": {
+      "icon": "icon.png"
+    },
+    "nsis": {
+      "artifactName": "Daly-IPTV-Setup.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "portable": {
+      "artifactName": "Daly-IPTV-Portable.exe"
+    }
+  }
+}

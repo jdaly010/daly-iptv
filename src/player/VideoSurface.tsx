@@ -1,0 +1,53 @@
+// Android / iOS / TV video surface (ExoPlayer on Android via expo-video).
+import React, { useEffect, useImperativeHandle } from 'react';
+import { StyleSheet } from 'react-native';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { useEventListener } from 'expo';
+import type { VideoSurfaceProps } from './types';
+
+export type { VideoControls, VideoSurfaceProps } from './types';
+
+export function VideoSurface({ uri, isHls, userAgent, onState, controlsRef }: VideoSurfaceProps) {
+  const player = useVideoPlayer(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    onState('loading');
+    const isFile = uri.startsWith('file:');
+    player
+      .replaceAsync({
+        uri,
+        contentType: isHls ? 'hls' : 'progressive',
+        headers: isFile ? undefined : { 'User-Agent': userAgent },
+      })
+      .then(() => {
+        if (!cancelled) player.play();
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) onState('error', e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uri, isHls, userAgent, player]);
+
+  useEventListener(player, 'statusChange', ({ status, error }) => {
+    if (status === 'error') onState('error', error?.message);
+    else if (status === 'loading') onState('loading');
+    else if (status === 'readyToPlay') onState('playing');
+  });
+
+  useImperativeHandle(
+    controlsRef,
+    () => ({
+      seekBy: (sec: number) => player.seekBy(sec),
+      togglePause: () => (player.playing ? player.pause() : player.play()),
+      position: () => ({ current: player.currentTime || 0, duration: player.duration || 0 }),
+      isPaused: () => !player.playing,
+    }),
+    [player],
+  );
+
+  return <VideoView player={player} style={StyleSheet.absoluteFill} nativeControls={false} contentFit="contain" />;
+}

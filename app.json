@@ -1,5 +1,12 @@
 {
   "expo": {
+    "name": "Daly IPTV",
+    "slug": "daly-iptv",
+    "version": "1.0.0",
+    "orientation": "default",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0d1117",
+    "icon": "./assets/images/icon.png",
     "plugins": [
       [
         "@react-native-tvos/config-tv",
@@ -15,19 +22,43 @@
             "topShelfWide2x": "./assets/images/icon-4640x1440.png"
           }
         }
-      ]
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": { "usesCleartextTraffic": true }
+        }
+      ],
+      "expo-video",
+      "./plugins/withLargeHeap"
     ],
     "android": {
+      "package": "com.dalyiptv.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "backgroundColor": "#0d1117"
+      },
       "splash": {
-        "image": "./assets/images/icon-1920x720.png"
+        "image": "./assets/images/splash.png",
+        "backgroundColor": "#0d1117",
+        "resizeMode": "contain"
       }
     },
     "ios": {
+      "bundleIdentifier": "com.dalyiptv.app",
+      "infoPlist": {
+        "NSAppTransportSecurity": { "NSAllowsArbitraryLoads": true }
+      },
       "splash": {
-        "image": "./assets/images/icon-1920x720.png"
+        "image": "./assets/images/splash.png",
+        "backgroundColor": "#0d1117",
+        "resizeMode": "contain"
       }
     },
-    "name": "lineup",
-    "slug": "lineup"
+    "web": {
+      "name": "Daly IPTV",
+      "backgroundColor": "#0d1117",
+      "output": "single"
+    }
   }
 }

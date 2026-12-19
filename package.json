@@ -1,5 +1,5 @@
 {
-  "name": "lineup",
+  "name": "daly-iptv",
   "version": "1.0.0",
   "scripts": {
     "start": "expo start",
@@ -8,13 +8,28 @@
     "web": "expo start --web",
     "prebuild:tv": "EXPO_TV=1 expo prebuild --clean",
     "prebuild": "expo prebuild --clean",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "desktop:prepare": "expo export -p web --output-dir desktop/app",
+    "desktop": "npm run desktop:prepare && cd desktop && npm install && npm start",
+    "desktop:build:win": "npm run desktop:prepare && cd desktop && npm install && npm run build:win",
+    "test": "tsx tests/core.test.ts"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
+    "@react-native-async-storage/async-storage": "^2.2.0",
     "expo": "~57.0.13",
+    "expo-build-properties": "~57.0.24",
+    "expo-document-picker": "~57.0.3",
+    "expo-file-system": "~57.0.7",
+    "expo-keep-awake": "~57.0.2",
+    "expo-sharing": "~57.0.27",
     "expo-splash-screen": "~57.0.6",
     "expo-status-bar": "~57.0.1",
+    "expo-system-ui": "~57.0.4",
+    "expo-video": "~57.0.5",
+    "fflate": "^0.8.4",
+    "hls.js": "^1.7.5",
+    "mpegts.js": "^1.8.2",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-native": "npm:react-native-tvos@0.86-stable",
@@ -23,6 +38,7 @@
   "devDependencies": {
     "@react-native-tvos/config-tv": "^0.1.6",
     "@types/react": "~19.2.2",
+    "tsx": "^4.23.16",
     "typescript": "~6.0.3"
   },
   "private": true

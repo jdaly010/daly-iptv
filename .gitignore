@@ -20,3 +20,11 @@ web-build/
 
 expo-env.d.ts
 # @end expo-cli
+# desktop build
+desktop/app/
+desktop/node_modules/
+desktop/dist/
+
+# signing keys never go in the repo
+*.jks
+*secrets*.txt
