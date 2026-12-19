@@ -5,7 +5,7 @@ import { XmltvParser } from '../core/xmltv';
 import { mapGuideSource } from '../core/epgmap';
 import { catchupForRaw, type XtreamContext } from '../core/catchup';
 import { fetchText, hostOf, streamUrl, textPipeline } from '../core/stream';
-import { guideUrlFor, loadXtreamContext, playlistUrl } from '../core/xtream';
+import { guideUrlFor, loadXtream, playlistUrl, XtreamLoginError } from '../core/xtream';
 import { clearCache, loadJson, removeJson, saveJson } from '../storage/cache';
 import {
   getLastRefresh,
@@ -182,32 +182,19 @@ class Store {
         let cached = network ? null : await loadJson<CachedPlaylist>(`pl_${p.id}`);
         if (!cached) {
           try {
-            this.set({ status: `Downloading ${p.name}…` });
             cached = await this.downloadPlaylist(p, cfg.userAgent);
             await saveJson(`pl_${p.id}`, cached);
           } catch (e) {
-            errors.push(`${p.name}: ${errText(e)}`);
+            const msg = errText(e);
+            errors.push(msg.startsWith(p.name) ? msg : `${p.name}: ${msg}`);
             cached = await loadJson<CachedPlaylist>(`pl_${p.id}`);
           }
         }
         if (cached) this.raw.set(p.id, cached);
       }
 
-      if (src.type === 'xtream') {
-        let xt = network ? null : await loadJson<XtreamContext>(`xt_${src.id}`);
-        if (!xt) {
-          try {
-            this.set({ status: 'Checking catch-up channels…' });
-            xt = await loadXtreamContext(src, cfg.userAgent);
-            await saveJson(`xt_${src.id}`, xt);
-          } catch {
-            xt = await loadJson<XtreamContext>(`xt_${src.id}`);
-          }
-        }
-        this.xtream = xt;
-      } else {
-        this.xtream = null;
-      }
+      // catch-up info for the stream provider (saved by the Xtream load above)
+      this.xtream = src.type === 'xtream' ? await loadJson<XtreamContext>(`xt_${src.id}`) : null;
 
       this.rebuild();
       await this.loadGuide(network, errors);
@@ -220,18 +207,39 @@ class Store {
   }
 
   private async downloadPlaylist(p: PlaylistSource, ua: string): Promise<CachedPlaylist> {
+    if (p.type === 'xtream') {
+      try {
+        const res = await loadXtream(p, ua, (status) => this.set({ status }));
+        if (!res.channels.length) throw new Error('The provider returned no live channels.');
+        await saveJson(`xt_${p.id}`, res.context);
+        if (res.expires && res.expires - Date.now() < 7 * 86400000 && res.expires > Date.now()) {
+          this.flash(`${p.name} subscription expires ${new Date(res.expires).toLocaleDateString()}`);
+        }
+        return { channels: res.channels, headerEpgUrls: [] };
+      } catch (e) {
+        // a rejected login won't work the other way either
+        if (e instanceof XtreamLoginError) throw e;
+        this.set({ status: `${p.name}: API didn’t work (${errText(e)}). Trying the M3U download…` });
+      }
+    }
+    return this.downloadM3u(p, ua);
+  }
+
+  private async downloadM3u(p: PlaylistSource, ua: string): Promise<CachedPlaylist> {
     const parser = new M3uParser();
     const pipe = textPipeline((s) => parser.pushText(s));
     let bytes = 0;
-    let lastUpdate = 0;
+    let lastUpdate = -1;
+    this.set({ status: `Downloading ${p.name}… (some providers take a minute to start)` });
     await streamUrl(playlistUrl(p), {
       userAgent: ua,
+      connectTimeoutMs: 120000,
       onChunk: (c) => {
         pipe.push(c);
         bytes += c.length;
-        if (bytes - lastUpdate > 2_000_000) {
+        if (bytes - lastUpdate > 250_000) {
           lastUpdate = bytes;
-          this.set({ status: `Downloading ${p.name}… ${(bytes / 1e6).toFixed(0)} MB` });
+          this.set({ status: `Downloading ${p.name}… ${(bytes / 1e6).toFixed(1)} MB, ${parser.channels.length} channels` });
         }
       },
     });
@@ -307,7 +315,7 @@ class Store {
     const ua = this.state.config.userAgent;
 
     for (let i = 0; i < urls.length; i++) {
-      this.set({ status: `Downloading guide ${urls.length > 1 ? `${i + 1} of ${urls.length}` : ''}…` });
+      this.set({ status: `Downloading guide${urls.length > 1 ? ` ${i + 1} of ${urls.length}` : ''}… (channels already work)` });
       const archiveFrom = new Map<string, number>();
       const parser = new XmltvParser({
         from: now - 3 * HOUR,
@@ -333,12 +341,14 @@ class Store {
         let last = 0;
         await streamUrl(urls[i], {
           userAgent: ua,
+          connectTimeoutMs: 180000,
+          stallTimeoutMs: 120000,
           onChunk: (c) => {
             pipe.push(c);
             bytes += c.length;
-            if (bytes - last > 5_000_000) {
+            if (bytes - last > 1_000_000) {
               last = bytes;
-              this.set({ status: `Reading guide… ${(bytes / 1e6).toFixed(0)} MB` });
+              this.set({ status: `Reading guide… ${(bytes / 1e6).toFixed(0)} MB (channels already work)` });
             }
           },
         });
