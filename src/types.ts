@@ -24,6 +24,7 @@ export interface RawChannel {
   catchup?: string; // catchup mode from the M3U (default, append, shift, flussonic, xc)
   catchupDays?: number;
   catchupSource?: string;
+  displayName?: string; // set for layout entries: the name to show instead of the provider's
 }
 
 export type CatchupMode = 'xc' | 'default' | 'append' | 'shift' | 'flussonic';
@@ -66,7 +67,16 @@ export interface Group {
 export interface Layout {
   version: 1;
   name: string;
-  groups: { name: string; channels: string[] }[];
+  groups: LayoutGroup[];
+}
+
+export interface LayoutGroup {
+  name: string;
+  channels: string[];
+  // Optional, parallel to `channels` (filled when importing a Lineup Studio lineup.json):
+  tvgIds?: string[]; // guide ids, the most reliable way to match across providers
+  aliases?: string[][]; // other names the channel goes by (e.g. fixes made in Lineup Studio)
+  showNames?: boolean; // show the layout's channel names instead of the provider's
 }
 
 export const LAYOUT_TEMPLATE_ID = '__layout__';

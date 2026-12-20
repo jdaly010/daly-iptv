@@ -5,6 +5,7 @@ import {
   Config,
   Group,
   Layout,
+  LayoutGroup,
   RawChannel,
   UNMATCHED_PREFIX,
 } from '../types';
@@ -15,6 +16,7 @@ interface Hit {
   url: string;
   tvgId: string;
   logo: string;
+  displayName?: string;
 }
 
 /** Index of the well-organized "template" playlist (or a shared layout). */
@@ -27,7 +29,7 @@ export class TemplateIndex {
   constructor(template: RawChannel[]) {
     template.forEach((rc, i) => {
       if (!this.groupRank.has(rc.group)) this.groupRank.set(rc.group, this.groupRank.size);
-      const hit: Hit = { group: rc.group, order: i, url: rc.url, tvgId: rc.tvgId, logo: rc.logo };
+      const hit: Hit = { group: rc.group, order: i, url: rc.url, tvgId: rc.tvgId, logo: rc.logo, displayName: rc.displayName };
       const put = (m: Map<string, Hit>, k: string) => {
         if (k && !m.has(k)) m.set(k, hit);
       };
@@ -60,9 +62,14 @@ export interface BuildResult {
 export function layoutToRaw(layout: Layout): RawChannel[] {
   const out: RawChannel[] = [];
   for (const g of layout.groups) {
-    for (const name of g.channels) {
-      out.push({ name, tvgId: '', tvgName: '', logo: '', group: g.name, url: '' });
-    }
+    g.channels.forEach((name, i) => {
+      const displayName = g.showNames ? name : undefined;
+      out.push({ name, tvgId: g.tvgIds?.[i] || '', tvgName: '', logo: '', group: g.name, url: '', displayName });
+      // extra names point at the same spot, so e.g. "US| NICK" still finds "Nickelodeon"
+      for (const alias of g.aliases?.[i] ?? []) {
+        if (alias && alias !== name) out.push({ name: alias, tvgId: '', tvgName: '', logo: '', group: g.name, url: '', displayName });
+      }
+    });
   }
   return out;
 }
@@ -106,7 +113,7 @@ export function buildLineup(
 
     const ch: Channel = {
       key,
-      name: rc.name,
+      name: hit?.displayName || rc.name,
       logo: rc.logo || hit?.logo || '',
       group: groupId,
       url: rc.url,
@@ -174,15 +181,43 @@ export function exportLayout(groups: Group[], name: string): Layout {
   };
 }
 
+/** Reads a Lineup Studio lineup.json (groups of channel objects with guide ids and aliases). */
+function parseLineupStudio(obj: any): Layout {
+  const groups: LayoutGroup[] = [];
+  for (const g of obj.groups) {
+    if (!g || g.hidden) continue;
+    const chans = (Array.isArray(g.channels) ? g.channels : []).filter(
+      (c: any) => c && typeof c === 'object' && !c.hidden && String(c.name || '').trim(),
+    );
+    groups.push({
+      name: String(g.name || 'Group'),
+      channels: chans.map((c: any) => String(c.name).trim()),
+      tvgIds: chans.map((c: any) => String(c.tvg_id || '')),
+      aliases: chans.map((c: any) =>
+        Array.from(new Set([c.key, ...(Array.isArray(c.aliases) ? c.aliases : [])].filter(Boolean).map(String))),
+      ),
+      showNames: true,
+    });
+  }
+  return { version: 1, name: String(obj.name || 'Lineup Studio'), groups };
+}
+
 export function parseLayout(text: string): Layout {
   const obj = JSON.parse(text);
   if (!obj || !Array.isArray(obj.groups)) throw new Error('This is not a Daly IPTV layout file.');
+  const isLineupStudio =
+    obj.format === 'lineup-studio' ||
+    obj.groups.some((g: any) => Array.isArray(g?.channels) && g.channels.some((c: any) => c && typeof c === 'object'));
+  if (isLineupStudio) return parseLineupStudio(obj);
   return {
     version: 1,
     name: String(obj.name || 'Shared layout'),
     groups: obj.groups.map((g: any) => ({
       name: String(g.name),
       channels: Array.isArray(g.channels) ? g.channels.map(String) : [],
+      ...(Array.isArray(g.tvgIds) ? { tvgIds: g.tvgIds.map(String) } : {}),
+      ...(Array.isArray(g.aliases) ? { aliases: g.aliases.map((a: any) => (Array.isArray(a) ? a.map(String) : [])) } : {}),
+      ...(g.showNames ? { showNames: true } : {}),
     })),
   };
 }

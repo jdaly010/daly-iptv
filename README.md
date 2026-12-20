@@ -64,6 +64,8 @@ On a phone or tablet, open the link in the browser and allow installing when ask
 
 If you later cancel the old provider, first use **Share & back up › Share my layout** and then **Use a layout from a file/link**. The layout keeps working without the old subscription.
 
+**Lineup Studio users:** your `lineup.json` works directly as a layout. Use **Share & back up › Use a layout from a file** (or from a link), then under **Channel lineup** choose the layout. Your groups, order, channel names, guide IDs and match fixes all carry over, and hidden groups and channels are left out.
+
 ### Remote controls (same as TiviMate's defaults)
 
 | Where | Key | Does |
