@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
-import { BackHandler, Platform, StyleSheet, View } from 'react-native';
+import { BackHandler, Platform, StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { store, useApp } from './src/state/store';
 import { handleBack } from './src/ui/back';
 import { colors } from './src/ui/theme';
@@ -52,10 +53,10 @@ export default function App() {
   }
 
   return (
-    <View style={styles.root}>
+    <SafeAreaProvider style={styles.root}>
       <StatusBar style="light" hidden={screen.name === 'player'} />
       {content}
-    </View>
+    </SafeAreaProvider>
   );
 }
 

@@ -5,6 +5,7 @@ import { freeSpaceBytes } from '../recording/recorder';
 import { Dialog, SectionLabel, SettingRow } from '../ui/components';
 import { colors, font, fmtBytes, fmtDay, fmtTime, s } from '../ui/theme';
 import { st as homeSt, TopBar } from './Home';
+import { Screen } from '../ui/Screen';
 import type { Recording } from '../types';
 
 const LABEL: Record<Recording['status'], string> = {
@@ -27,7 +28,7 @@ export function RecordingsScreen() {
   const free = freeSpaceBytes();
 
   return (
-    <View style={homeSt.screen}>
+    <Screen>
       <TopBar title="Recordings" />
       <Text style={{ color: colors.textDim, fontSize: font.small, marginBottom: s(8) }}>
         {free > 0 ? `${fmtBytes(free)} free on this device. ` : ''}
@@ -95,6 +96,6 @@ export function RecordingsScreen() {
           <SettingRow title="Close" onPress={() => setSelected(null)} />
         </Dialog>
       )}
-    </View>
+    </Screen>
   );
 }

@@ -5,6 +5,7 @@ import { canReplay } from '../core/catchup';
 import { Button, Dialog, Focusable, Logo, Row, SettingRow } from '../ui/components';
 import { colors, font, fmtDay, fmtTime, isTV, s } from '../ui/theme';
 import { useRemote } from '../ui/remote';
+import { Screen } from '../ui/Screen';
 import { st as homeSt, TopBar, useNow } from './Home';
 import type { Channel, Group, Program } from '../types';
 
@@ -44,7 +45,8 @@ export function GuideScreen() {
   useApp((st) => st.epgVersion);
   useApp((st) => st.recordings);
   const groups: Group[] = useMemo(() => store.visibleGroups(), [groupsAll, config]);
-  const [groupId, setGroupId] = useState<string | null>(null);
+  const [groupId, setGroupId] = useState<string | null>(config.lastGroupId);
+  const lastKey = config.lastChannelKey;
   const group = groups.find((g) => g.id === groupId) ?? groups[0];
   const now = useNow();
   const { width } = useWindowDimensions();
@@ -99,7 +101,12 @@ export function GuideScreen() {
               return (
                 <Focusable
                   key={`${cell.from}`}
-                  preferred={isTV && index === 0 && i === 0 && !focusRef.current}
+                  preferred={
+                    isTV &&
+                    !focusRef.current &&
+                    (group?.channels.some((x) => x.key === lastKey) ? c.key === lastKey : index === 0) &&
+                    (live || (i === 0 && !cells.some((x) => x.program && x.program.start <= now && x.program.end > now)))
+                  }
                   onPress={() => open(c, p)}
                   onLongPress={() => setMenu({ channel: c, program: p })}
                   onFocus={() => {
@@ -126,7 +133,7 @@ export function GuideScreen() {
 
   const fp = focused?.program;
   return (
-    <View style={homeSt.screen}>
+    <Screen>
       <TopBar title="Guide" />
       <ScrollView horizontal style={{ flexGrow: 0, marginBottom: s(8) }} showsHorizontalScrollIndicator={false}>
         {groups.map((g) => (
@@ -189,6 +196,8 @@ export function GuideScreen() {
           extraData={`${start}-${gridWidth}-${now}`}
           initialNumToRender={10}
           windowSize={5}
+          initialScrollIndex={Math.max(0, (group?.channels.findIndex((x) => x.key === lastKey) ?? 0) - 2)}
+          getItemLayout={(_d, i) => ({ length: s(54) + 3, offset: (s(54) + 3) * i, index: i })}
         />
       ) : (
         <Text style={homeSt.welcomeSub}>No channels loaded yet.</Text>
@@ -202,7 +211,7 @@ export function GuideScreen() {
           onClose={() => setMenu(null)}
         />
       )}
-    </View>
+    </Screen>
   );
 }
 

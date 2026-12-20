@@ -14,6 +14,7 @@ import {
 } from '../ui/components';
 import { colors, font, isTV, s } from '../ui/theme';
 import { useBack } from '../ui/back';
+import { Screen } from '../ui/Screen';
 import { pickTextFile, shareTextFile } from '../ui/files';
 import { st as homeSt, TopBar } from './Home';
 import { ChannelMenu } from './ChannelMenu';
@@ -43,7 +44,7 @@ export function SettingsScreen() {
     return true;
   });
   return (
-    <View style={homeSt.screen}>
+    <Screen>
       <TopBar title={TITLES[page]} />
       <ScrollView contentContainerStyle={{ paddingBottom: s(40), maxWidth: 900, width: '100%', alignSelf: 'center' }}>
         {page !== 'main' && (
@@ -66,7 +67,7 @@ export function SettingsScreen() {
         {page === 'share' && <SharePage />}
         {page === 'advanced' && <AdvancedPage />}
       </ScrollView>
-    </View>
+    </Screen>
   );
 }
 

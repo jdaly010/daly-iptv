@@ -9,6 +9,7 @@ import { colors, font, fmtDay, fmtTime, isTV, s } from '../ui/theme';
 import { useRemote } from '../ui/remote';
 import { useBack } from '../ui/back';
 import { ChannelMenu } from './ChannelMenu';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Channel } from '../types';
 
 type PlayerScreen = Extract<Screen, { name: 'player' }>;
@@ -63,8 +64,11 @@ function ChannelPlayer({ screen }: { screen: Extract<PlayerScreen, { mode: 'live
   useApp((st) => st.epgVersion);
   const groupsAll = useApp((st) => st.groups);
   const favorites = useApp((st) => st.config.favorites);
-  const channels = useMemo(() => store.channelsIn(screen.groupId), [screen.groupId, groupsAll, favorites]);
+  const [groupId, setGroupId] = useState(screen.groupId);
+  const channels = useMemo(() => store.channelsIn(groupId), [groupId, groupsAll, favorites]);
   const [index, setIndex] = useState(() => Math.max(0, channels.findIndex((c) => c.key === screen.channelKey)));
+  // for "previous channel" (Right on the remote, like TiviMate)
+  const prev = useRef<{ groupId: string; key: string } | null>(null);
   const channel: Channel | undefined = channels[Math.min(index, channels.length - 1)] ?? store.findChannel(screen.channelKey);
   const catchup = screen.mode === 'catchup' ? screen.program : null;
 
@@ -78,6 +82,13 @@ function ChannelPlayer({ screen }: { screen: Extract<PlayerScreen, { mode: 'live
   const [menu, setMenu] = useState(false);
   const [offset, setOffset] = useState(0); // catch-up: ms into the show
   const controls = useRef<VideoControls | null>(null);
+  const insets = useSafeAreaInsets();
+  const edge = { paddingBottom: (isTV ? s(32) : s(16)) + insets.bottom, paddingLeft: (isTV ? s(32) : s(16)) + insets.left, paddingRight: (isTV ? s(32) : s(16)) + insets.right };
+
+  // the home-screen preview picks up wherever you left off
+  useEffect(() => {
+    if (channel && !catchup) store.setLastChannel(channel.key, groupId);
+  }, [channel?.key]);
 
   const uri = useMemo(() => {
     if (!channel) return null;
@@ -96,13 +107,35 @@ function ChannelPlayer({ screen }: { screen: Extract<PlayerScreen, { mode: 'live
     return () => clearTimeout(t);
   }, [showInfo, infoTick]);
 
-  const zap = (d: number) => {
-    if (catchup || !channels.length) return;
-    setIndex((i) => (i + d + channels.length) % channels.length);
+  const resetStream = () => {
     setUseBackup(false);
     setRetries(0);
     setError(null);
+  };
+
+  const zap = (d: number) => {
+    if (catchup || !channels.length) return;
+    if (channel) prev.current = { groupId, key: channel.key };
+    setIndex((i) => (i + d + channels.length) % channels.length);
+    resetStream();
     poke();
+  };
+
+  /** Switch to a channel (possibly in another group), remembering where we were. */
+  const goTo = (gid: string, key: string) => {
+    if (channel && channel.key === key && gid === groupId) return;
+    if (channel) prev.current = { groupId, key: channel.key };
+    const list = store.channelsIn(gid);
+    setGroupId(gid);
+    setIndex(Math.max(0, list.findIndex((c) => c.key === key)));
+    resetStream();
+    poke();
+  };
+
+  const previousChannel = () => {
+    const p = prev.current;
+    if (p) goTo(p.groupId, p.key);
+    else store.flash('No previous channel yet');
   };
 
   // latest values for the stable video callback
@@ -132,6 +165,11 @@ function ChannelPlayer({ screen }: { screen: Extract<PlayerScreen, { mode: 'live
       setShowList(false);
       return true;
     }
+    // TiviMate: Back from live TV opens the TV guide
+    if (isTV && !catchup) {
+      store.replace({ name: 'guide' });
+      return true;
+    }
     return false;
   });
 
@@ -140,15 +178,16 @@ function ChannelPlayer({ screen }: { screen: Extract<PlayerScreen, { mode: 'live
       if (menu) return;
       if (showList) return; // list items handle keys
       switch (k) {
+        // TiviMate layout: Up/CH+ next channel, Down/CH- previous, OK list, Left list, Right last channel
         case 'up':
         case 'channelUp':
           if (catchup) setOffset((o) => o + 5 * 60000);
-          else zap(-1);
+          else zap(1);
           break;
         case 'down':
         case 'channelDown':
           if (catchup) setOffset((o) => Math.max(0, o - 5 * 60000));
-          else zap(1);
+          else zap(-1);
           break;
         case 'left':
           if (catchup) controls.current?.seekBy(-30);
@@ -157,7 +196,7 @@ function ChannelPlayer({ screen }: { screen: Extract<PlayerScreen, { mode: 'live
           break;
         case 'right':
           if (catchup) controls.current?.seekBy(30);
-          else poke();
+          else previousChannel();
           break;
         case 'rewind':
           controls.current?.seekBy(-30);
@@ -203,7 +242,14 @@ function ChannelPlayer({ screen }: { screen: Extract<PlayerScreen, { mode: 'live
       surfaceKey={`${uri}#${retries}`}
       onVideoState={onVideoState}
       controlsRef={controls}
-      onPress={() => (showInfo ? setShowInfo(false) : poke())}
+      onPress={() => {
+        // TiviMate: OK while watching opens the channel list. On touch screens a tap shows the controls.
+        if (isTV && !catchup) {
+          setShowList(true);
+          poke();
+        } else if (showInfo) setShowInfo(false);
+        else poke();
+      }}
       onLongPress={() => setMenu(true)}
       anchorFocusable={!showList && !menu}
     >
@@ -233,7 +279,7 @@ function ChannelPlayer({ screen }: { screen: Extract<PlayerScreen, { mode: 'live
       )}
 
       {showInfo && (
-        <View style={ps.banner} pointerEvents="box-none">
+        <View style={[ps.banner, edge]} pointerEvents="box-none">
           <Row>
             <Logo uri={channel.logo} size={s(56)} name={channel.name} />
             <View style={{ marginLeft: s(14), flex: 1 }}>
@@ -277,7 +323,7 @@ function ChannelPlayer({ screen }: { screen: Extract<PlayerScreen, { mode: 'live
             <Text style={ps.hint}>
               {catchup
                 ? '◀ ▶ skip 30s · ▲ ▼ jump 5 min · ⏯ pause · Back to exit'
-                : '▲ ▼ change channel · ◀ channel list · hold OK or ☰ for options'}
+                : '▲ ▼ change channel · OK or ◀ channel list · ▶ last channel · Back for guide · hold OK for options'}
             </Text>
           ) : (
             <Row style={{ gap: s(8), marginTop: s(12), flexWrap: 'wrap' }}>
@@ -291,8 +337,9 @@ function ChannelPlayer({ screen }: { screen: Extract<PlayerScreen, { mode: 'live
                 </>
               ) : (
                 <>
-                  <Button label="▲ Prev" onPress={() => zap(-1)} />
-                  <Button label="▼ Next" onPress={() => zap(1)} />
+                  <Button label="▲ Next" onPress={() => zap(1)} />
+                  <Button label="▼ Prev" onPress={() => zap(-1)} />
+                  <Button label="Last" onPress={previousChannel} />
                   <Button label="Channels" onPress={() => setShowList(true)} />
                   <Button label="Options" onPress={() => setMenu(true)} />
                 </>
@@ -303,33 +350,89 @@ function ChannelPlayer({ screen }: { screen: Extract<PlayerScreen, { mode: 'live
       )}
 
       {showList && (
-        <View style={ps.list}>
+        <ChannelListOverlay
+          groupId={groupId}
+          currentKey={channel.key}
+          insets={insets}
+          onPick={(gid, key) => {
+            goTo(gid, key);
+            setShowList(false);
+          }}
+          onClose={() => setShowList(false)}
+        />
+      )}
+
+      {menu && <ChannelMenu channel={channel} groupId={groupId} onClose={() => setMenu(false)} />}
+    </Shell>
+  );
+}
+
+const ROW_H = s(58);
+
+/** TiviMate-style side list over the video: groups on the left (press ◀), channels on the right. */
+function ChannelListOverlay({
+  groupId,
+  currentKey,
+  insets,
+  onPick,
+  onClose,
+}: {
+  groupId: string;
+  currentKey: string;
+  insets: { top: number; left: number; bottom: number };
+  onPick: (groupId: string, key: string) => void;
+  onClose: () => void;
+}) {
+  const groupsAll = useApp((st) => st.groups);
+  const config = useApp((st) => st.config);
+  const groups = useMemo(() => store.visibleGroups(), [groupsAll, config]);
+  const [listGroup, setListGroup] = useState(groupId);
+  const channels = useMemo(() => store.channelsIn(listGroup), [listGroup, groups]);
+  const current = channels.findIndex((c) => c.key === currentKey);
+  const now = Date.now();
+  return (
+    <View style={[ps.list, { paddingTop: s(10) + insets.top, paddingLeft: s(10) + insets.left, paddingBottom: s(10) + insets.bottom }]}>
+      <Row style={{ flex: 1, alignItems: 'stretch' }}>
+        <View style={{ width: isTV ? '34%' : '38%', marginRight: s(8) }}>
           <FlatList
+            data={groups}
+            keyExtractor={(g) => g.id}
+            renderItem={({ item }) => (
+              <Focusable
+                selected={item.id === listGroup}
+                style={ps.groupRow}
+                onFocus={isTV ? () => setListGroup(item.id) : undefined}
+                onPress={() => setListGroup(item.id)}
+              >
+                {(f) => (
+                  <Text style={[ps.groupName, f && { color: '#fff' }]} numberOfLines={2}>
+                    {item.title}
+                  </Text>
+                )}
+              </Focusable>
+            )}
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <FlatList
+            key={listGroup}
             data={channels}
             keyExtractor={(c) => c.key}
-            initialScrollIndex={Math.max(0, index - 3)}
+            initialScrollIndex={Math.max(0, (current >= 0 ? current : 0) - 3)}
             getItemLayout={(_d, i) => ({ length: ROW_H, offset: ROW_H * i, index: i })}
             renderItem={({ item, index: i }) => {
-              const np = store.nowNext(item).now;
+              const np = store.nowNext(item, now).now;
+              const isCurrent = item.key === currentKey;
               return (
                 <Focusable
-                  preferred={i === index}
-                  selected={i === index}
+                  preferred={listGroup === groupId ? isCurrent : i === 0}
+                  selected={isCurrent}
                   style={ps.listRow}
-                  onPress={() => {
-                    if (i !== index) {
-                      setIndex(i);
-                      setUseBackup(false);
-                      setRetries(0);
-                      setError(null);
-                    }
-                    setShowList(false);
-                    poke();
-                  }}
+                  onPress={() => onPick(listGroup, item.key)}
                 >
                   {(f) => (
                     <Row>
-                      <Text style={[ps.listNum, f && { color: '#fff' }]}>{i + 1}</Text>
+                      <Text style={[ps.listNum, f && { color: '#fff' }]}>{isCurrent ? '▶' : i + 1}</Text>
                       <View style={{ flex: 1 }}>
                         <Text style={[ps.listName, f && { color: '#fff' }]} numberOfLines={1}>
                           {item.name}
@@ -344,16 +447,12 @@ function ChannelPlayer({ screen }: { screen: Extract<PlayerScreen, { mode: 'live
               );
             }}
           />
-          {!isTV && <Button label="Close" onPress={() => setShowList(false)} />}
         </View>
-      )}
-
-      {menu && <ChannelMenu channel={channel} groupId={screen.groupId} onClose={() => setMenu(false)} />}
-    </Shell>
+      </Row>
+      {!isTV && <Button label="Close" onPress={onClose} />}
+    </View>
   );
 }
-
-const ROW_H = s(58);
 
 function RecordingPlayer({ recordingId }: { recordingId: string }) {
   const rec = useApp((st) => st.recordings.find((r) => r.id === recordingId));
@@ -362,6 +461,7 @@ function RecordingPlayer({ recordingId }: { recordingId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(true);
   const [pos, setPos] = useState({ current: 0, duration: 0 });
+  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     const t = setInterval(() => controls.current && setPos(controls.current.position()), 1000);
@@ -424,7 +524,10 @@ function RecordingPlayer({ recordingId }: { recordingId: string }) {
         </View>
       )}
       {showInfo && (
-        <View style={ps.banner} pointerEvents="box-none">
+        <View
+          style={[ps.banner, { paddingBottom: s(16) + insets.bottom, paddingLeft: s(16) + insets.left, paddingRight: s(16) + insets.right }]}
+          pointerEvents="box-none"
+        >
           <Text style={ps.chTitle}>{rec.title}</Text>
           <Text style={ps.dim}>
             {rec.channelName} · {fmtDay(rec.start)} {fmtTime(rec.start)} · {mmss(pos.current)}
@@ -469,12 +572,14 @@ const ps = StyleSheet.create({
     left: 0,
     top: 0,
     bottom: 0,
-    width: isTV ? '38%' : '80%',
-    maxWidth: 520,
+    width: isTV ? '55%' : '92%',
+    maxWidth: 820,
     backgroundColor: 'rgba(13,17,23,0.94)',
     padding: s(10),
   },
   listRow: { height: ROW_H - 4, marginBottom: 4, justifyContent: 'center', paddingHorizontal: s(10) },
+  groupRow: { paddingVertical: s(10), paddingHorizontal: s(10), marginBottom: 3 },
+  groupName: { color: colors.text, fontSize: font.small, fontWeight: '600' },
   listNum: { color: colors.textDim, width: s(36), fontSize: font.small },
   listName: { color: colors.text, fontSize: font.body, fontWeight: '600' },
 });

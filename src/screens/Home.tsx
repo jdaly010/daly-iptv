@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FlatList, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { FlatList, Image, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { store, useApp } from '../state/store';
 import { Button, Focusable, Logo, ProgressBar, Row } from '../ui/components';
 import { colors, font, fmtTime, isTV, s } from '../ui/theme';
 import { ChannelMenu } from './ChannelMenu';
+import { PreviewPlayer, NowInfo } from './Preview';
+import { Screen } from '../ui/Screen';
 import type { Channel, Group } from '../types';
 
 export function useNow(intervalMs = 30000) {
@@ -29,7 +31,16 @@ export function TopBar({ title }: { title: string }) {
   return (
     <View style={{ marginBottom: s(10) }}>
       <Row style={{ gap: s(8), flexWrap: 'wrap' }}>
-        <Text style={st.appTitle}>{title}</Text>
+        {title === 'Daly IPTV' ? (
+          <Row style={{ marginRight: s(8) }}>
+            <Image source={require('../../assets/images/mark.png')} style={{ width: s(34), height: s(34), marginRight: s(6) }} />
+            <Text style={st.appTitle}>
+              DALY <Text style={{ color: colors.accent }}>IPTV</Text>
+            </Text>
+          </Row>
+        ) : (
+          <Text style={st.appTitle}>{title}</Text>
+        )}
         {recCount > 0 && <Text style={st.recBadge}>● REC {recCount}</Text>}
         <View style={{ flex: 1 }} />
         {screen !== 'home' && <Button label="Channels" onPress={() => store.goHome()} />}
@@ -54,6 +65,7 @@ function ChannelRow({
   now,
   fav,
   preferred,
+  playing,
   onPress,
   onLongPress,
 }: {
@@ -62,15 +74,16 @@ function ChannelRow({
   now: number;
   fav: boolean;
   preferred?: boolean;
+  playing?: boolean;
   onPress: () => void;
   onLongPress: () => void;
 }) {
   const { now: prog, next } = store.nowNext(c, now);
   return (
-    <Focusable onPress={onPress} onLongPress={onLongPress} preferred={preferred} style={st.channelRow}>
+    <Focusable onPress={onPress} onLongPress={onLongPress} preferred={preferred} selected={playing} style={st.channelRow}>
       {(f) => (
         <>
-          <Text style={[st.num, f && st.onAccent]}>{number}</Text>
+          <Text style={[st.num, f && st.onAccent, playing && !f && { color: colors.live }]}>{playing ? '▶' : number}</Text>
           <Logo uri={c.logo} size={s(44)} name={c.name} />
           <View style={{ flex: 1, marginLeft: s(12) }}>
             <Row>
@@ -107,17 +120,19 @@ export function HomeScreen() {
   const loading = useApp((st) => st.loading);
   useApp((st) => st.epgVersion);
   const groups: Group[] = useMemo(() => store.visibleGroups(), [groupsAll, config]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(config.lastGroupId);
   const selected = groups.find((g) => g.id === selectedId) ?? groups[0];
   const [menuFor, setMenuFor] = useState<Channel | null>(null);
   const now = useNow();
-  const { width } = useWindowDimensions();
-  const wide = width >= 760;
+  const { width, height } = useWindowDimensions();
+  const wide = width >= 700 && width > height * 1.1;
   const favs = useMemo(() => new Set(config.favorites), [config.favorites]);
+  const previewChannel = config.lastChannelKey ? store.findChannel(config.lastChannelKey) : undefined;
+  const previewGroup = config.lastGroupId ?? selected?.id ?? '';
 
   if (ready && !config.playlists.length) {
     return (
-      <View style={st.screen}>
+      <Screen>
         <TopBar title="Daly IPTV" />
         <View style={st.center}>
           <Text style={st.welcome}>Welcome to Daly IPTV</Text>
@@ -126,9 +141,19 @@ export function HomeScreen() {
           </Text>
           <Button label="Add a playlist" kind="primary" preferred onPress={() => store.navigate({ name: 'settings', page: 'playlists' })} />
         </View>
-      </View>
+      </Screen>
     );
   }
+
+  const fullscreen = () => {
+    if (previewChannel) store.navigate({ name: 'player', mode: 'live', channelKey: previewChannel.key, groupId: previewGroup });
+  };
+
+  /** First press previews the channel; pressing the channel that's already playing goes full screen. */
+  const pick = (c: Channel, groupId: string) => {
+    if (previewChannel?.key === c.key) fullscreen();
+    else store.setLastChannel(c.key, groupId);
+  };
 
   const groupItem = (g: Group, index: number) => (
     <Focusable
@@ -156,13 +181,15 @@ export function HomeScreen() {
       keyExtractor={(c) => c.key}
       initialNumToRender={14}
       windowSize={7}
+      extraData={`${previewChannel?.key}-${now}`}
       renderItem={({ item, index }) => (
         <ChannelRow
           c={item}
           number={index + 1}
           now={now}
           fav={favs.has(item.key)}
-          onPress={() => store.navigate({ name: 'player', mode: 'live', channelKey: item.key, groupId: selected.id })}
+          playing={previewChannel?.key === item.key}
+          onPress={() => pick(item, selected.id)}
           onLongPress={() => setMenuFor(item)}
         />
       )}
@@ -173,42 +200,50 @@ export function HomeScreen() {
     </View>
   );
 
+  const hint = isTV
+    ? 'OK plays a channel in the preview · OK again for full screen · hold OK for options'
+    : 'Tap to preview · tap again or tap the video for full screen · long-press for options';
+
   return (
-    <View style={st.screen}>
+    <Screen>
       <TopBar title="Daly IPTV" />
       {wide ? (
         <Row style={{ flex: 1, alignItems: 'stretch' }}>
-          <View style={{ width: Math.min(s(300), width * 0.3), marginRight: s(12) }}>
+          <View style={{ width: Math.min(s(230), width * 0.2), marginRight: s(10) }}>
             <FlatList data={groups} keyExtractor={(g) => g.id} renderItem={({ item, index }) => groupItem(item, index)} />
           </View>
-          <View style={{ flex: 1 }}>{channelList}</View>
+          <View style={{ flex: 1, marginRight: s(12) }}>{channelList}</View>
+          <View style={{ width: Math.min(s(620), width * 0.4) }}>
+            <PreviewPlayer channel={previewChannel} onFullscreen={fullscreen} />
+            <NowInfo channel={previewChannel} now={now} />
+            <Text style={[st.hint, { textAlign: 'left', marginTop: s(10) }]}>{hint}</Text>
+          </View>
         </Row>
       ) : (
         <View style={{ flex: 1 }}>
+          <PreviewPlayer channel={previewChannel} onFullscreen={fullscreen} />
+          <NowInfo channel={previewChannel} now={now} compact />
           <FlatList
             horizontal
             data={groups}
             keyExtractor={(g) => g.id}
             renderItem={({ item, index }) => groupItem(item, index)}
-            style={{ flexGrow: 0, marginBottom: s(8) }}
+            style={{ flexGrow: 0, marginVertical: s(8) }}
             showsHorizontalScrollIndicator={false}
           />
           {channelList}
+          <Text style={st.hint}>{hint}</Text>
         </View>
       )}
-      {!isTV && selected && (
-        <Text style={st.hint}>Tip: long-press a channel to favorite, move, record or replay it.</Text>
-      )}
-      {isTV && selected && <Text style={st.hint}>Hold OK on a channel for favorite, move, record and replay options.</Text>}
       {menuFor && selected && <ChannelMenu channel={menuFor} groupId={selected.id} onClose={() => setMenuFor(null)} />}
-    </View>
+    </Screen>
   );
 }
 
 export const st = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg, padding: isTV ? s(28) : s(12), paddingTop: isTV ? s(20) : s(12) },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: s(24), gap: s(14) },
-  appTitle: { color: colors.text, fontSize: font.title, fontWeight: '800', marginRight: s(8) },
+  appTitle: { color: colors.text, fontSize: font.title, fontWeight: '900', letterSpacing: 1, marginRight: s(8) },
   recBadge: { color: colors.live, fontSize: font.small, fontWeight: '800' },
   status: { color: colors.textDim, fontSize: font.small, marginTop: s(6) },
   welcome: { color: colors.text, fontSize: font.title, fontWeight: '800' },

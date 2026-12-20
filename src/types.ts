@@ -89,6 +89,8 @@ export interface Config {
   userAgent: string;
   recordPaddingBeforeMin: number;
   recordPaddingAfterMin: number;
+  lastChannelKey: string | null; // channel shown in the home-screen preview
+  lastGroupId: string | null;
 }
 
 export const defaultConfig = (): Config => ({
@@ -106,6 +108,8 @@ export const defaultConfig = (): Config => ({
   userAgent: DEFAULT_USER_AGENT,
   recordPaddingBeforeMin: 1,
   recordPaddingAfterMin: 3,
+  lastChannelKey: null,
+  lastGroupId: null,
 });
 
 export type RecordingStatus = 'scheduled' | 'recording' | 'done' | 'failed' | 'cancelled';

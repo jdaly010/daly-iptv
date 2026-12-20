@@ -303,7 +303,7 @@ export function TextPrompt({
 export const styles = StyleSheet.create({
   base: { borderRadius: 8, borderWidth: 2, borderColor: 'transparent' },
   selected: { backgroundColor: colors.selected },
-  focused: { backgroundColor: colors.accent, borderColor: '#9cc3ff' },
+  focused: { backgroundColor: colors.accent, borderColor: '#00e5ff' },
   pressed: { opacity: 0.85 },
   button: {
     paddingHorizontal: s(16),

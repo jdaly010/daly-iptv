@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "orientation": "default",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#0d1117",
+    "backgroundColor": "#0a0d18",
     "icon": "./assets/images/icon.png",
     "plugins": [
       [
@@ -36,11 +36,11 @@
       "package": "com.dalyiptv.app",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#0d1117"
+        "backgroundColor": "#0a0d18"
       },
       "splash": {
         "image": "./assets/images/splash.png",
-        "backgroundColor": "#0d1117",
+        "backgroundColor": "#0a0d18",
         "resizeMode": "contain"
       }
     },
@@ -51,13 +51,13 @@
       },
       "splash": {
         "image": "./assets/images/splash.png",
-        "backgroundColor": "#0d1117",
+        "backgroundColor": "#0a0d18",
         "resizeMode": "contain"
       }
     },
     "web": {
       "name": "Daly IPTV",
-      "backgroundColor": "#0d1117",
+      "backgroundColor": "#0a0d18",
       "output": "single"
     }
   }

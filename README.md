@@ -64,17 +64,23 @@ On a phone or tablet, open the link in the browser and allow installing when ask
 
 If you later cancel the old provider, first use **Share & back up › Share my layout** and then **Use a layout from a file/link**. The layout keeps working without the old subscription.
 
-### Remote controls (TV)
+### Remote controls (same as TiviMate's defaults)
 
 | Where | Key | Does |
 |---|---|---|
+| Home | OK on a channel | Plays it in the preview |
+| Home | OK on the playing channel | Full screen |
 | Lists | Hold **OK** (or ☰) | Channel options: favorite, move, record, catch-up |
-| Live TV | ▲ ▼ / CH+ CH− | Change channel |
-| Live TV | ◀ | Channel list |
-| Live TV | OK | Show or hide info |
+| Live TV | ▲ / CH+ | Next channel |
+| Live TV | ▼ / CH− | Previous channel number |
+| Live TV | OK or ◀ | Channel list (◀ again for groups) |
+| Live TV | ▶ | Last channel you watched |
+| Live TV | Back | TV guide |
+| Live TV | Hold OK / ☰ | Options |
 | Guide | ◀ ▶ past the edge | Move back or forward in time |
+| Guide | OK on a show on now | Watch it |
 | Guide | OK on a past ⟲ show | Play it from catch-up |
-| Guide | Hold OK on a future show | Record |
+| Guide | OK on a future show | Record |
 | Catch-up / recordings | ◀ ▶ / ⏪ ⏩ | Skip 30 s |
 | Catch-up / recordings | ▲ ▼ | Jump 5 min |
 

@@ -136,6 +136,10 @@ class Store {
     this.set({ screen: h[h.length - 1], history: h.slice(0, -1) });
     return true;
   }
+  /** Swaps the current screen without adding a back step (Back from live TV → guide, like TiviMate). */
+  replace(screen: Screen) {
+    this.set({ screen });
+  }
   goHome() {
     this.set({ screen: { name: 'home' }, history: [] });
   }
@@ -458,6 +462,13 @@ class Store {
   async setRoles(sourceId: string | null, templateId: string | null) {
     await removeJson('epg');
     await this.updateConfig((c) => ({ ...c, sourceId, templateId }), 'load');
+  }
+
+  /** Remembers the channel last watched (shown in the home preview). */
+  setLastChannel(key: string, groupId: string) {
+    const c = this.state.config;
+    if (c.lastChannelKey === key && c.lastGroupId === groupId) return;
+    void this.updateConfig((x) => ({ ...x, lastChannelKey: key, lastGroupId: groupId }), 'none');
   }
 
   toggleFavorite(key: string) {

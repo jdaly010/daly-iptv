@@ -8,18 +8,18 @@ const k = isTV ? 1.15 : 1;
 export const s = (n: number) => Math.round(n * k);
 
 export const colors = {
-  bg: '#0d1117',
-  panel: '#161b22',
-  panelAlt: '#1f2630',
-  border: '#2a3240',
+  bg: '#0a0d18',
+  panel: '#141a2e',
+  panelAlt: '#1d2440',
+  border: '#2b3356',
   text: '#e6edf3',
   textDim: '#9aa6b2',
-  accent: '#3d8bfd',
+  accent: '#6e5bff',
   accentText: '#ffffff',
   live: '#e5484d',
   good: '#2ea043',
   warn: '#d29922',
-  selected: '#243042',
+  selected: '#262f57',
 };
 
 export const font = {
