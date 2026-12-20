@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { FlatList, Text, View } from 'react-native';
+import { FlatList, View } from 'react-native';
+import { Text } from '../ui/AppText';
 import { store, useApp } from '../state/store';
 import { freeSpaceBytes } from '../recording/recorder';
 import { Dialog, SectionLabel, SettingRow } from '../ui/components';

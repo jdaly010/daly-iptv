@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { FlatList, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { FlatList, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Text } from '../ui/AppText';
 import { store, useApp } from '../state/store';
 import { canReplay } from '../core/catchup';
 import { Button, Dialog, Focusable, Logo, Row, SettingRow } from '../ui/components';

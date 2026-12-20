@@ -17,6 +17,11 @@ concurrency:
 env:
   APP_VERSION: 1.0.${{ github.run_number }}
   BUILD_NUMBER: ${{ github.run_number }}
+  # Account sync (optional): leave these secrets out and the app simply has no sign-in
+  EXPO_PUBLIC_FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+  EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ secrets.FIREBASE_AUTH_DOMAIN }}
+  EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+  EXPO_PUBLIC_FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
 
 jobs:
   android:

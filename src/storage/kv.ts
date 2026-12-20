@@ -40,3 +40,21 @@ export async function getLastRefresh(): Promise<number> {
 export async function setLastRefresh(t: number): Promise<void> {
   await AsyncStorage.setItem(REFRESH_KEY, String(t));
 }
+
+const RESUME_KEY = 'lineup.resume.v1';
+export type ResumeMap = Record<string, { pos: number; dur: number; at: number }>;
+
+export async function loadResume(): Promise<ResumeMap> {
+  try {
+    const t = await AsyncStorage.getItem(RESUME_KEY);
+    return t ? JSON.parse(t) : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function saveResume(m: ResumeMap): Promise<void> {
+  // keep the 300 most recent
+  const entries = Object.entries(m).sort((a, b) => b[1].at - a[1].at).slice(0, 300);
+  await AsyncStorage.setItem(RESUME_KEY, JSON.stringify(Object.fromEntries(entries)));
+}

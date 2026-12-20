@@ -1,5 +1,5 @@
 // Android / iOS / TV video surface (ExoPlayer on Android via expo-video).
-import React, { useEffect, useImperativeHandle } from 'react';
+import React, { useEffect, useImperativeHandle, useRef } from 'react';
 import { StyleSheet } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEventListener } from 'expo';
@@ -7,8 +7,14 @@ import type { VideoSurfaceProps } from './types';
 
 export type { VideoControls, VideoSurfaceProps } from './types';
 
-export function VideoSurface({ uri, isHls, userAgent, onState, controlsRef }: VideoSurfaceProps) {
+export function VideoSurface({ uri, isHls, userAgent, onState, controlsRef, pip, onPipChange }: VideoSurfaceProps) {
   const player = useVideoPlayer(null);
+  const viewRef = useRef<VideoView | null>(null);
+
+  useEffect(() => {
+    // with picture-in-picture on, sound and video carry on when you switch apps
+    player.staysActiveInBackground = !!pip;
+  }, [player, pip]);
 
   useEffect(() => {
     let cancelled = false;
@@ -42,12 +48,30 @@ export function VideoSurface({ uri, isHls, userAgent, onState, controlsRef }: Vi
     controlsRef,
     () => ({
       seekBy: (sec: number) => player.seekBy(sec),
+      seekTo: (sec: number) => {
+        player.currentTime = sec;
+      },
       togglePause: () => (player.playing ? player.pause() : player.play()),
       position: () => ({ current: player.currentTime || 0, duration: player.duration || 0 }),
       isPaused: () => !player.playing,
+      startPip: () => {
+        void viewRef.current?.startPictureInPicture().catch(() => {});
+      },
     }),
     [player],
   );
 
-  return <VideoView player={player} style={StyleSheet.absoluteFill} nativeControls={false} contentFit="contain" />;
+  return (
+    <VideoView
+      ref={viewRef}
+      player={player}
+      style={StyleSheet.absoluteFill}
+      nativeControls={false}
+      contentFit="contain"
+      allowsPictureInPicture={!!pip}
+      startsPictureInPictureAutomatically={!!pip}
+      onPictureInPictureStart={() => onPipChange?.(true)}
+      onPictureInPictureStop={() => onPipChange?.(false)}
+    />
+  );
 }

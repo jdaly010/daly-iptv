@@ -1,9 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { FlatList, Image, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, Image, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Text } from '../ui/AppText';
 import { store, useApp } from '../state/store';
 import { Button, Focusable, Logo, ProgressBar, Row } from '../ui/components';
 import { colors, font, fmtTime, isTV, s } from '../ui/theme';
 import { ChannelMenu } from './ChannelMenu';
+import { useMobileNav } from '../ui/nav';
+import { useBack } from '../ui/back';
 import { PreviewPlayer, NowInfo } from './Preview';
 import { Screen } from '../ui/Screen';
 import type { Channel, Group } from '../types';
@@ -24,8 +27,11 @@ export function TopBar({ title }: { title: string }) {
   const error = useApp((st) => st.error);
   const recordings = useApp((st) => st.recordings);
   const screen = useApp((st) => st.screen.name);
+  useApp((st) => st.groups);
+  const vod = store.vodAvailable();
   const { width } = useWindowDimensions();
   const compact = width < 700;
+  const mobileNav = useMobileNav();
   const recCount = recordings.filter((r) => r.status === 'recording').length;
   const info = message || (loading ? status || 'Updating…' : error ? `⚠ ${error.split('\n')[0]}` : '');
   return (
@@ -43,12 +49,19 @@ export function TopBar({ title }: { title: string }) {
         )}
         {recCount > 0 && <Text style={st.recBadge}>● REC {recCount}</Text>}
         <View style={{ flex: 1 }} />
-        {screen !== 'home' && <Button label="Channels" onPress={() => store.goHome()} />}
+        {!mobileNav && (
+          <>
+        {screen !== 'home' && <Button label={compact ? 'Live' : 'Live TV'} onPress={() => store.goHome()} />}
         {screen !== 'guide' && <Button label="Guide" onPress={() => store.navigate({ name: 'guide' })} />}
+        {vod && <Button label="Movies" onPress={() => store.navigate({ name: 'vod', kind: 'movie' })} />}
+        {vod && <Button label="Shows" onPress={() => store.navigate({ name: 'vod', kind: 'series' })} />}
         {store.recordingSupported && screen !== 'recordings' && (
           <Button label={compact ? 'Recs' : 'Recordings'} onPress={() => store.navigate({ name: 'recordings' })} />
         )}
-        {screen !== 'settings' && <Button label="Settings" onPress={() => store.navigate({ name: 'settings' })} />}
+        {screen !== 'search' && <Button label="Search" onPress={() => store.navigate({ name: 'search' })} />}
+        {screen !== 'settings' && <Button label={compact ? '⚙' : 'Settings'} onPress={() => store.navigate({ name: 'settings' })} />}
+          </>
+        )}
       </Row>
       {!!info && (
         <Text style={[st.status, !!error && !loading && !message && { color: colors.warn }]} numberOfLines={2}>
@@ -66,6 +79,7 @@ function ChannelRow({
   fav,
   preferred,
   playing,
+  compact,
   onPress,
   onLongPress,
 }: {
@@ -75,6 +89,7 @@ function ChannelRow({
   fav: boolean;
   preferred?: boolean;
   playing?: boolean;
+  compact?: boolean;
   onPress: () => void;
   onLongPress: () => void;
 }) {
@@ -83,11 +98,15 @@ function ChannelRow({
     <Focusable onPress={onPress} onLongPress={onLongPress} preferred={preferred} selected={playing} style={st.channelRow}>
       {(f) => (
         <>
-          <Text style={[st.num, f && st.onAccent, playing && !f && { color: colors.live }]}>{playing ? '▶' : number}</Text>
-          <Logo uri={c.logo} size={s(44)} name={c.name} />
-          <View style={{ flex: 1, marginLeft: s(12) }}>
+          {(!compact || playing) && (
+            <Text style={[st.num, compact && { width: s(16), marginRight: s(4) }, f && st.onAccent, playing && !f && { color: colors.live }]}>
+              {playing ? '▶' : number}
+            </Text>
+          )}
+          <Logo uri={c.logo} size={compact ? s(32) : s(44)} name={c.name} />
+          <View style={{ flex: 1, marginLeft: compact ? s(8) : s(12) }}>
             <Row>
-              <Text style={[st.chName, f && st.onAccent, { flexShrink: 1 }]} numberOfLines={1}>
+              <Text style={[st.chName, f && st.onAccent, { flexShrink: 1 }]} numberOfLines={compact ? 2 : 1}>
                 {c.name}
               </Text>
               {fav && <Text style={st.icon}> ★</Text>}
@@ -97,7 +116,7 @@ function ChannelRow({
               <>
                 <Text style={[st.prog, f && st.onAccentDim]} numberOfLines={1}>
                   {prog.title}
-                  {next ? `  ·  Next ${fmtTime(next.start)} ${next.title}` : ''}
+                  {next && !compact ? `  ·  Next ${fmtTime(next.start)} ${next.title}` : ''}
                 </Text>
                 <ProgressBar value={(now - prog.start) / (prog.end - prog.start)} color={f ? '#fff' : colors.accent} />
               </>
@@ -123,9 +142,25 @@ export function HomeScreen() {
   const [selectedId, setSelectedId] = useState<string | null>(config.lastGroupId);
   const selected = groups.find((g) => g.id === selectedId) ?? groups[0];
   const [menuFor, setMenuFor] = useState<Channel | null>(null);
+  // phones: the left side shows either the group list or one group's channels
+  const [pane, setPane] = useState<'groups' | 'channels'>('channels');
+  const exitArmed = useRef(0);
   const now = useNow();
   const { width, height } = useWindowDimensions();
   const wide = width >= 700 && width > height * 1.1;
+
+  // Back: channels → groups list → "press again to exit" (like TiviMate / Televizo)
+  useBack(() => {
+    if (menuFor) return false;
+    if (!wide && pane === 'channels') {
+      setPane('groups');
+      return true;
+    }
+    if (Date.now() - exitArmed.current < 2500) return false;
+    exitArmed.current = Date.now();
+    store.flash('Press back again to exit');
+    return true;
+  });
   const favs = useMemo(() => new Set(config.favorites), [config.favorites]);
   const previewChannel = config.lastChannelKey ? store.findChannel(config.lastChannelKey) : undefined;
   const previewGroup = config.lastGroupId ?? selected?.id ?? '';
@@ -166,7 +201,7 @@ export function HomeScreen() {
     >
       {(f) => (
         <Row>
-          <Text style={[st.groupText, f && st.onAccent, { flexShrink: 1 }]} numberOfLines={1}>
+          <Text style={[st.groupText, f && st.onAccent, wide && { flexShrink: 1 }]} numberOfLines={1}>
             {g.title}
           </Text>
           {wide && <Text style={[st.count, f && st.onAccentDim]}> {g.channels.length}</Text>}
@@ -189,6 +224,7 @@ export function HomeScreen() {
           now={now}
           fav={favs.has(item.key)}
           playing={previewChannel?.key === item.key}
+          compact={!wide}
           onPress={() => pick(item, selected.id)}
           onLongPress={() => setMenuFor(item)}
         />
@@ -221,18 +257,50 @@ export function HomeScreen() {
         </Row>
       ) : (
         <View style={{ flex: 1 }}>
-          <PreviewPlayer channel={previewChannel} onFullscreen={fullscreen} />
-          <NowInfo channel={previewChannel} now={now} compact />
-          <FlatList
-            horizontal
-            data={groups}
-            keyExtractor={(g) => g.id}
-            renderItem={({ item, index }) => groupItem(item, index)}
-            style={{ flexGrow: 0, marginVertical: s(8) }}
-            showsHorizontalScrollIndicator={false}
-          />
-          {channelList}
-          <Text style={st.hint}>{hint}</Text>
+          <Row style={{ flex: 1, alignItems: 'flex-start' }}>
+            <View style={{ flex: 1, alignSelf: 'stretch', marginRight: s(8) }}>
+              {pane === 'groups' ? (
+                <FlatList
+                  data={groups}
+                  keyExtractor={(g) => g.id}
+                  renderItem={({ item }) => (
+                    <Focusable
+                      selected={item.id === selected?.id}
+                      style={st.groupRow}
+                      onPress={() => {
+                        setSelectedId(item.id);
+                        setPane('channels');
+                      }}
+                    >
+                      {(f) => (
+                        <Row>
+                          <Text style={[st.groupText, f && st.onAccent, { flex: 1 }]} numberOfLines={2}>
+                            {item.title}
+                          </Text>
+                          <Text style={[st.count, f && st.onAccentDim]}> {item.channels.length}</Text>
+                        </Row>
+                      )}
+                    </Focusable>
+                  )}
+                />
+              ) : (
+                <>
+                  <Focusable onPress={() => setPane('groups')} style={st.paneHeader}>
+                    {(f) => (
+                      <Text style={[st.paneHeaderText, f && st.onAccent]} numberOfLines={1}>
+                        ‹ {selected?.title ?? 'Groups'}
+                      </Text>
+                    )}
+                  </Focusable>
+                  {channelList}
+                </>
+              )}
+            </View>
+            <View style={{ width: Math.round(width * 0.5) }}>
+              <PreviewPlayer channel={previewChannel} onFullscreen={fullscreen} />
+              <NowInfo channel={previewChannel} now={now} compact />
+            </View>
+          </Row>
         </View>
       )}
       {menuFor && selected && <ChannelMenu channel={menuFor} groupId={selected.id} onClose={() => setMenuFor(null)} />}
@@ -259,5 +327,7 @@ export const st = StyleSheet.create({
   icon: { color: colors.warn, fontSize: font.small },
   onAccent: { color: colors.accentText },
   onAccentDim: { color: '#dfe8f5' },
+  paneHeader: { paddingHorizontal: s(10), paddingVertical: s(8), marginBottom: s(4), backgroundColor: colors.panel },
+  paneHeaderText: { color: colors.text, fontSize: font.body, fontWeight: '700' },
   hint: { color: colors.textDim, fontSize: font.tiny, marginTop: s(6), textAlign: 'center' },
 });

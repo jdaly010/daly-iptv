@@ -1,17 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import {
-  Image,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleProp,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  View,
-  ViewStyle,
-} from 'react-native';
+import { Image, Modal, Pressable, ScrollView, StyleProp, StyleSheet, Switch, View, ViewStyle } from 'react-native';
+import { Text, TextInput } from './AppText';
 import { colors, font, isTV, s } from './theme';
 
 type FocusChildren = React.ReactNode | ((focused: boolean) => React.ReactNode);

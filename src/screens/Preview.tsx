@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../ui/AppText';
 import { store, useApp } from '../state/store';
 import { VideoSurface, type VideoControls } from '../player/VideoSurface';
 import { ProgressBar } from '../ui/components';
@@ -11,6 +12,7 @@ const isHlsUrl = (u: string) => /\.m3u8(\?|$)/i.test(u) || /\/hls\//i.test(u);
 /** Small live preview, like TiviMate's: plays the selected channel next to the list. */
 export function PreviewPlayer({ channel, onFullscreen }: { channel?: Channel; onFullscreen: () => void }) {
   const ua = useApp((st) => st.config.userAgent);
+  const pip = useApp((st) => st.config.pipEnabled);
   const [useBackup, setUseBackup] = useState(false);
   const [retry, setRetry] = useState(0);
   const [state, setState] = useState<'loading' | 'playing' | 'error'>('loading');
@@ -52,6 +54,7 @@ export function PreviewPlayer({ channel, onFullscreen }: { channel?: Channel; on
           userAgent={ua}
           onState={onState}
           controlsRef={controls}
+          pip={pip}
         />
       ) : (
         <View style={pv.center}>

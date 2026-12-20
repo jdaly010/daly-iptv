@@ -150,5 +150,46 @@ eq('flussonic', catchupUrl({ ...bbcC, catchup: { mode: 'flussonic', days: 3 } },
 eq('fmt placeholders', catchupUrl({ ...bbcC, url: 'http://x/ch', catchup: { mode: 'default', days: 3, source: 'http://x/ch?start={utc:Y-m-d H:M:S}' } }, prog, null, 0, now), 'http://x/ch?start=2026-12-19 18:00:00');
 eq('canReplay', [canReplay(espnCh, prog, now), canReplay(espnCh, { start: now + 1, end: now + 2 }, now), canReplay(espnCh, { start: now - 6 * 86400000, end: now - 5 * 86400000 }, now)], [true, false, false]);
 
+
+// ---- 4K copies in the template must not swallow regular channels
+const axxon = parseM3uText(`#EXTM3U
+#EXTINF:-1 tvg-id="ESPN.us" group-title="4K",ESPN 4K
+http://ax/1
+#EXTINF:-1 tvg-id="CNN.us" group-title="4K",CNN UHD
+http://ax/2
+#EXTINF:-1 tvg-id="ESPN.us" group-title="Sports",ESPN
+http://ax/3
+#EXTINF:-1 tvg-id="CNN.us" group-title="News",CNN HD
+http://ax/4
+`);
+const trex = parseM3uText(`#EXTM3U
+#EXTINF:-1 tvg-id="ESPN.us" group-title="US",US: ESPN FHD
+http://tr/1
+#EXTINF:-1 tvg-id="CNN.us" group-title="US",US: CNN
+http://tr/2
+#EXTINF:-1 tvg-id="ESPN.us" group-title="US 4K",US: ESPN 4K
+http://tr/3
+`);
+const q = buildLineup(trex.channels, axxon.channels, defaultConfig());
+eq('quality-aware groups', q.groups.map((g) => [g.id, g.channels.map((c) => c.name)]), [['4K', ['US: ESPN 4K']], ['Sports', ['US: ESPN FHD']], ['News', ['US: CNN']]]);
+
+// ---- Lineup Studio lineup.json used as a layout
+const studio = {
+  format: 'lineup-studio', version: 1, settings: {}, ignored_keys: [],
+  groups: [
+    { id: 'g1', name: 'My Sports', hidden: false, channels: [
+      { id: 'c1', name: 'ESPN', key: 'espn', tvg_id: 'ESPN.us', aliases: [], hidden: false },
+      { id: 'c2', name: 'Fox Sports One', key: 'foxsportsone', tvg_id: '', aliases: ['foxsports1'], hidden: false },
+      { id: 'c3', name: 'Hidden One', key: 'cnn', tvg_id: 'CNN.us', aliases: [], hidden: true },
+    ] },
+    { id: 'g2', name: 'Secret', hidden: true, channels: [{ id: 'c4', name: 'A&E', key: 'aande', tvg_id: '', aliases: [] }] },
+  ],
+};
+const sl = parseLayout(JSON.stringify(studio));
+eq('studio groups', sl.groups.map((g) => [g.name, g.channels]), [['My Sports', ['ESPN', 'Fox Sports One']]]);
+const res5 = buildLineup(neu.channels, layoutToRaw(sl), { ...cfg, hideUnmatched: true });
+eq('studio lineup', res5.groups.map((g) => [g.id, g.channels.map((c) => c.name)]), [['My Sports', ['ESPN', 'Fox Sports One']]]);
+eq('studio roundtrip', parseLayout(JSON.stringify(sl)).groups[0].aliases?.[1], ['foxsportsone', 'foxsports1']);
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

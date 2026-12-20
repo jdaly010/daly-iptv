@@ -22,7 +22,10 @@ export function VideoSurface({ uri, isHls, onState, controlsRef }: VideoSurfaceP
     video.addEventListener('waiting', onWaiting);
     video.addEventListener('error', onError);
 
-    if (isHls && Hls.isSupported()) {
+    const isFile = /\.(mp4|m4v|mov|webm|mkv|avi)(\?|$)/i.test(uri);
+    if (isFile) {
+      video.src = uri; // movies and episodes: the browser plays these itself
+    } else if (isHls && Hls.isSupported()) {
       hls = new Hls({ lowLatencyMode: false });
       hls.on(Hls.Events.ERROR, (_e, data) => {
         if (data.fatal) onState('error', `Stream error: ${data.details}`);
@@ -66,6 +69,10 @@ export function VideoSurface({ uri, isHls, onState, controlsRef }: VideoSurfaceP
       seekBy: (sec: number) => {
         const v = videoRef.current;
         if (v) v.currentTime = Math.max(0, v.currentTime + sec);
+      },
+      seekTo: (sec: number) => {
+        const v = videoRef.current;
+        if (v) v.currentTime = Math.max(0, sec);
       },
       togglePause: () => {
         const v = videoRef.current;

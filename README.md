@@ -64,6 +64,8 @@ On a phone or tablet, open the link in the browser and allow installing when ask
 
 If you later cancel the old provider, first use **Share & back up › Share my layout** and then **Use a layout from a file/link**. The layout keeps working without the old subscription.
 
+**Lineup Studio users:** your `lineup.json` works directly as a layout. Use **Share & back up › Use a layout from a file** (or from a link), then under **Channel lineup** choose the layout. Your groups, order, channel names, guide IDs and match fixes all carry over, and hidden groups and channels are left out.
+
 ### Remote controls (same as TiviMate's defaults)
 
 | Where | Key | Does |
@@ -75,7 +77,7 @@ If you later cancel the old provider, first use **Share & back up › Share my l
 | Live TV | ▼ / CH− | Previous channel number |
 | Live TV | OK or ◀ | Channel list (◀ again for groups) |
 | Live TV | ▶ | Last channel you watched |
-| Live TV | Back | TV guide |
+| Live TV | Back | TV guide (on phones: back to the channel list) |
 | Live TV | Hold OK / ☰ | Options |
 | Guide | ◀ ▶ past the edge | Move back or forward in time |
 | Guide | OK on a show on now | Watch it |
@@ -100,6 +102,40 @@ Download **Daly-IPTV-Setup.exe** (installs) or **Daly-IPTV-Portable.exe** (runs 
 Use the arrow keys like a remote: Enter selects, Esc goes back, F11 toggles full screen, PgUp/PgDn change channels. Recording is Android-only. Catch-up, the guide, layouts and everything else work.
 
 To run it from the code instead: `npm install` then `npm run desktop`.
+
+## Account sync (one login on every device)
+
+Sign in under **Settings › Account & sync** and your playlists, logins, layout, groups, favorites and movie/show progress stay the same on your phone, tablet, PC and TV box. Each person makes their own account. Recordings stay on the device that made them.
+
+Sync uses a free Firebase project (Google). One-time setup:
+
+1. Go to **console.firebase.google.com** › **Add project** (name it e.g. `daly-iptv`; Google Analytics can be off).
+2. **Build › Authentication › Get started › Email/Password** › turn it on › Save.
+3. **Build › Firestore Database › Create database** › pick a location near you › start in **production mode**.
+4. In Firestore › **Rules**, replace everything with this and click **Publish**. It lets each person read and write only their own record:
+   ```
+   rules_version = '2';
+   service cloud.firestore {
+     match /databases/{database}/documents {
+       match /users/{uid} {
+         allow read, write: if request.auth != null && request.auth.uid == uid;
+       }
+     }
+   }
+   ```
+5. **Project settings** (gear icon) › **Your apps** › click **</>** (Web) › register the app (any nickname, no hosting). Copy these four values from the config it shows.
+6. Add them to GitHub as repository secrets (**Settings › Secrets and variables › Actions**):
+
+   | Secret | From the Firebase config |
+   |---|---|
+   | `FIREBASE_API_KEY` | `apiKey` |
+   | `FIREBASE_AUTH_DOMAIN` | `authDomain` |
+   | `FIREBASE_PROJECT_ID` | `projectId` |
+   | `FIREBASE_APP_ID` | `appId` |
+
+7. Run **Actions › Build apps** (or push a change). The new build shows sign-in under Settings.
+
+These values identify your Firebase project; they aren't passwords. The rules in step 4 are what keep each account private. The free plan easily covers a family.
 
 ## Recording: what to know
 

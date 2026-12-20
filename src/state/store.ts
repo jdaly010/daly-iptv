@@ -4,11 +4,16 @@ import { M3uParser } from '../core/m3u';
 import { XmltvParser } from '../core/xmltv';
 import { mapGuideSource } from '../core/epgmap';
 import { catchupForRaw, type XtreamContext } from '../core/catchup';
+import { friendlyAuthError, Sync, syncConfigured, type CloudData } from '../sync/sync';
+import { m3uVod, xtreamVod, type VodCategory, type VodItem, type VodKind, type VodSource, type SeriesInfo } from '../core/vod';
 import { fetchText, hostOf, streamUrl, textPipeline } from '../core/stream';
 import { guideUrlFor, loadXtream, playlistUrl, XtreamLoginError } from '../core/xtream';
 import { clearCache, loadJson, removeJson, saveJson } from '../storage/cache';
 import {
   getLastRefresh,
+  loadResume,
+  saveResume,
+  type ResumeMap,
   loadConfig,
   loadRecordings,
   saveConfig,
@@ -35,9 +40,13 @@ export type Screen =
   | { name: 'guide' }
   | { name: 'settings'; page?: 'playlists' }
   | { name: 'recordings' }
+  | { name: 'vod'; kind: VodKind }
+  | { name: 'search' }
+  | { name: 'series'; item: VodItem }
   | { name: 'player'; mode: 'live'; channelKey: string; groupId: string }
   | { name: 'player'; mode: 'catchup'; channelKey: string; groupId: string; program: Program }
-  | { name: 'player'; mode: 'recording'; recordingId: string };
+  | { name: 'player'; mode: 'recording'; recordingId: string }
+  | { name: 'player'; mode: 'vod'; url: string; title: string; subtitle?: string; poster?: string };
 
 export interface AppState {
   ready: boolean;
@@ -47,6 +56,8 @@ export interface AppState {
   status: string;
   error: string | null;
   message: string | null;
+  account: string | null; // signed-in email (sync)
+  syncStatus: string;
   matchStats: string | null;
   epgVersion: number;
   screen: Screen;
@@ -58,6 +69,8 @@ export interface AppState {
 interface CachedPlaylist {
   channels: RawChannel[];
   headerEpgUrls: string[];
+  vodMovies?: RawChannel[];
+  vodEpisodes?: RawChannel[];
 }
 
 interface CachedGuide {
@@ -79,6 +92,8 @@ class Store {
     status: '',
     error: null,
     message: null,
+    account: null,
+    syncStatus: '',
     matchStats: null,
     epgVersion: 0,
     screen: { name: 'home' },
@@ -95,6 +110,7 @@ class Store {
   private loadChain: Promise<void> = Promise.resolve();
   private activeRecordings = new Map<string, AbortController>();
   private messageTimer: ReturnType<typeof setTimeout> | null = null;
+  private sync: Sync | null = null;
   private started = false;
 
   // ---------- subscription ----------
@@ -119,6 +135,7 @@ class Store {
     ]);
     this.set({ config, recordings, layout, ready: true });
     this.recoverRecordings();
+    this.startSync();
     setInterval(() => this.tickRecordings(), 10_000);
     await this.load(false);
     const last = await getLastRefresh();
@@ -139,6 +156,11 @@ class Store {
   /** Swaps the current screen without adding a back step (Back from live TV → guide, like TiviMate). */
   replace(screen: Screen) {
     this.set({ screen });
+  }
+  /** Tab-bar style switch: go straight to a top-level screen (Back then returns home). */
+  goTo(screen: Screen) {
+    if (JSON.stringify(screen) === JSON.stringify(this.state.screen)) return;
+    this.set({ screen, history: [{ name: 'home' }] });
   }
   goHome() {
     this.set({ screen: { name: 'home' }, history: [] });
@@ -249,8 +271,15 @@ class Store {
     });
     pipe.end();
     parser.end();
-    if (!parser.channels.length) throw new Error('No channels found. Check the link or login.');
-    return { channels: parser.channels, headerEpgUrls: parser.headerEpgUrls };
+    if (!parser.channels.length && !parser.vodMovies.length && !parser.vodEpisodes.length) {
+      throw new Error('No channels found. Check the link or login.');
+    }
+    return {
+      channels: parser.channels,
+      headerEpgUrls: parser.headerEpgUrls,
+      vodMovies: parser.vodMovies,
+      vodEpisodes: parser.vodEpisodes,
+    };
   }
 
   /** Rebuilds the lineup from cached playlists (no network). */
@@ -427,6 +456,7 @@ class Store {
     const config = fn(this.state.config);
     this.set({ config });
     await saveConfig(config);
+    this.sync?.schedulePush();
     if (reload === 'rebuild') this.rebuild();
     else if (reload === 'load') await this.load(false);
   }
@@ -544,6 +574,7 @@ class Store {
     await saveJson('layout', layout);
     this.set({ layout });
     await this.updateConfig((c) => ({ ...c, templateId: LAYOUT_TEMPLATE_ID }));
+    this.sync?.schedulePush();
     this.flash(`Using layout “${layout.name}”`);
   }
 
@@ -578,6 +609,185 @@ class Store {
     this.raw.clear();
     this.programs.clear();
     await this.load(true);
+  }
+
+  // ---------- movies & shows ----------
+  private vod: { sourceKey: string; source: VodSource } | null = null;
+  private vodCache = new Map<string, Promise<unknown>>();
+  private resume: ResumeMap | null = null;
+
+  /** The playlist used for Movies & Shows. */
+  vodPlaylist(): PlaylistSource | null {
+    const cfg = this.state.config;
+    return cfg.playlists.find((p) => p.id === cfg.vodSourceId) ?? this.roles(cfg).src;
+  }
+
+  vodAvailable(): boolean {
+    const p = this.vodPlaylist();
+    if (!p) return false;
+    if (p.type === 'xtream') return true;
+    const c = this.raw.get(p.id);
+    return !!(c?.vodMovies?.length || c?.vodEpisodes?.length);
+  }
+
+  private vodSource(): VodSource | null {
+    const p = this.vodPlaylist();
+    if (!p) return null;
+    const key = JSON.stringify([p.id, p.type, p.server, p.username, p.password, p.url, this.raw.has(p.id)]);
+    if (this.vod?.sourceKey !== key) {
+      this.vodCache.clear();
+      const c = this.raw.get(p.id);
+      const source =
+        p.type === 'xtream'
+          ? xtreamVod(p, this.state.config.userAgent)
+          : m3uVod(c?.vodMovies ?? [], c?.vodEpisodes ?? []);
+      this.vod = { sourceKey: key, source };
+    }
+    return this.vod.source;
+  }
+
+  private cached<T>(key: string, load: () => Promise<T>): Promise<T> {
+    let p = this.vodCache.get(key) as Promise<T> | undefined;
+    if (!p) {
+      p = load();
+      this.vodCache.set(key, p);
+      p.catch(() => this.vodCache.delete(key));
+    }
+    return p;
+  }
+
+  vodCategories(kind: VodKind): Promise<VodCategory[]> {
+    const src = this.vodSource();
+    if (!src) return Promise.resolve([]);
+    return this.cached(`c:${kind}`, () => src.categories(kind));
+  }
+
+  vodItems(kind: VodKind, categoryId: string): Promise<VodItem[]> {
+    const src = this.vodSource();
+    if (!src) return Promise.resolve([]);
+    return this.cached(`i:${kind}:${categoryId}`, () => src.items(kind, categoryId));
+  }
+
+  vodAll(kind: VodKind): Promise<VodItem[]> {
+    const src = this.vodSource();
+    if (!src) return Promise.resolve([]);
+    return this.cached(`all:${kind}`, () => src.all(kind));
+  }
+
+  movieInfo(item: VodItem) {
+    const src = this.vodSource();
+    if (!src) return Promise.resolve({});
+    return this.cached(`m:${item.id}`, () => src.movieInfo(item));
+  }
+
+  seriesInfo(item: VodItem): Promise<SeriesInfo> {
+    const src = this.vodSource();
+    if (!src) return Promise.resolve({ seasons: [] });
+    return this.cached(`s:${item.id}`, () => src.series(item));
+  }
+
+  async resumeFor(url: string): Promise<{ pos: number; dur: number } | null> {
+    if (!this.resume) this.resume = await loadResume();
+    return this.resume[url] ?? null;
+  }
+
+  saveResumePoint(url: string, pos: number, dur: number) {
+    if (!this.resume) return;
+    // finished (or barely started) shows don't need a resume point
+    // treat the last 2 minutes (or last 5% of something short) as finished
+    if (pos < 30 || (dur > 0 && dur - pos < Math.min(120, dur * 0.05))) delete this.resume[url];
+    else this.resume[url] = { pos, dur, at: Date.now() };
+    void saveResume(this.resume);
+    this.sync?.schedulePush(30000);
+  }
+
+  // ---------- account sync ----------
+  get syncAvailable() {
+    return syncConfigured;
+  }
+
+  private startSync() {
+    if (!syncConfigured) return;
+    this.sync = new Sync({
+      snapshot: () => {
+        // what follows you between devices (not which channel each screen is on)
+        const { lastChannelKey: _a, lastGroupId: _b, ...shared } = this.state.config;
+        return {
+          config: JSON.stringify(shared),
+          layout: this.state.layout ? JSON.stringify(this.state.layout) : '',
+          resume: JSON.stringify(this.resume ?? {}),
+        };
+      },
+      apply: (data) => this.applyCloud(data),
+      onAccount: (account) => this.set({ account }),
+      onStatus: (syncStatus) => this.set({ syncStatus }),
+    });
+    void this.sync.start();
+  }
+
+  private async applyCloud(data: CloudData) {
+    if (data.config) {
+      const remote = { ...defaultConfig(), ...JSON.parse(data.config) } as Config;
+      const local = this.state.config;
+      const config: Config = { ...remote, lastChannelKey: local.lastChannelKey, lastGroupId: local.lastGroupId };
+      const sourcesChanged =
+        JSON.stringify([local.playlists, local.sourceId, local.templateId, local.extraEpgUrls]) !==
+        JSON.stringify([config.playlists, config.sourceId, config.templateId, config.extraEpgUrls]);
+      if (data.layout) {
+        try {
+          const layout = JSON.parse(data.layout) as Layout;
+          await saveJson('layout', layout);
+          this.set({ layout });
+        } catch {
+          // ignore a damaged layout
+        }
+      }
+      if (data.resume) {
+        try {
+          const remoteResume = JSON.parse(data.resume) as ResumeMap;
+          if (!this.resume) this.resume = await loadResume();
+          for (const [k, v] of Object.entries(remoteResume)) {
+            if (!this.resume[k] || this.resume[k].at < v.at) this.resume[k] = v;
+          }
+          await saveResume(this.resume);
+        } catch {
+          // ignore
+        }
+      }
+      this.set({ config });
+      await saveConfig(config);
+      if (sourcesChanged) {
+        await removeJson('epg');
+        await this.load(false);
+      } else {
+        this.rebuild();
+      }
+    }
+  }
+
+  private async accountAction(fn: (s: Sync) => Promise<void>) {
+    if (!this.sync) throw new Error('Sync isn’t set up in this version of the app.');
+    try {
+      await fn(this.sync);
+    } catch (e) {
+      throw new Error(friendlyAuthError(e));
+    }
+  }
+
+  signIn(email: string, password: string) {
+    return this.accountAction((s) => s.signIn(email, password));
+  }
+  createAccount(email: string, password: string) {
+    return this.accountAction((s) => s.createAccount(email, password));
+  }
+  resetPassword(email: string) {
+    return this.accountAction((s) => s.resetPassword(email));
+  }
+  signOut() {
+    return this.accountAction((s) => s.signOut());
+  }
+  syncNow() {
+    return this.accountAction((s) => s.pullNow());
   }
 
   // ---------- recordings ----------

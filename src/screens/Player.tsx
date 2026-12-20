@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../ui/AppText';
 import { useScreenAwake } from '../ui/keepAwake';
 import { store, useApp, type Screen } from '../state/store';
 import { catchupUrl } from '../core/catchup';
@@ -19,6 +20,7 @@ const isHlsUrl = (u: string) => /\.m3u8(\?|$)/i.test(u) || /\/hls\//i.test(u);
 export function PlayerScreenView({ screen }: { screen: PlayerScreen }) {
   useScreenAwake();
   if (screen.mode === 'recording') return <RecordingPlayer recordingId={screen.recordingId} />;
+  if (screen.mode === 'vod') return <VodPlayer screen={screen} />;
   return <ChannelPlayer screen={screen} />;
 }
 
@@ -43,10 +45,23 @@ function Shell({
   children: React.ReactNode;
 }) {
   const ua = useApp((st) => st.config.userAgent);
+  const pip = useApp((st) => st.config.pipEnabled);
+  const [inPip, setInPip] = useState(false);
   const P = Pressable as any;
   return (
     <View style={ps.root}>
-      {uri && <VideoSurface key={surfaceKey} uri={uri} isHls={isHlsUrl(uri)} userAgent={ua} onState={onVideoState} controlsRef={controlsRef} />}
+      {uri && (
+        <VideoSurface
+          key={surfaceKey}
+          uri={uri}
+          isHls={isHlsUrl(uri)}
+          userAgent={ua}
+          onState={onVideoState}
+          controlsRef={controlsRef}
+          pip={pip}
+          onPipChange={setInPip}
+        />
+      )}
       <P
         style={StyleSheet.absoluteFill}
         onPress={onPress}
@@ -55,7 +70,7 @@ function Shell({
         focusable={anchorFocusable}
         hasTVPreferredFocus={anchorFocusable}
       />
-      {children}
+      {!inPip && children}
     </View>
   );
 }
@@ -342,6 +357,7 @@ function ChannelPlayer({ screen }: { screen: Extract<PlayerScreen, { mode: 'live
                   <Button label="Last" onPress={previousChannel} />
                   <Button label="Channels" onPress={() => setShowList(true)} />
                   <Button label="Options" onPress={() => setMenu(true)} />
+                  {Platform.OS !== 'web' && <Button label="⧉ PiP" onPress={() => controls.current?.startPip?.()} />}
                 </>
               )}
             </Row>
@@ -368,6 +384,195 @@ function ChannelPlayer({ screen }: { screen: Extract<PlayerScreen, { mode: 'live
 }
 
 const ROW_H = s(58);
+
+const clock = (sec: number) => {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const x = Math.floor(sec % 60);
+  return `${h ? `${h}:` : ''}${String(m).padStart(h ? 2 : 1, '0')}:${String(x).padStart(2, '0')}`;
+};
+
+/** Movies and episodes: skip with ◀ ▶, resume where you left off. */
+function VodPlayer({ screen }: { screen: Extract<PlayerScreen, { mode: 'vod' }> }) {
+  const controls = useRef<VideoControls | null>(null);
+  const insets = useSafeAreaInsets();
+  const [state, setState] = useState<'loading' | 'playing' | 'error'>('loading');
+  const [error, setError] = useState<string | null>(null);
+  const [showInfo, setShowInfo] = useState(true);
+  const [tick, setTick] = useState(0);
+  const [pos, setPos] = useState({ current: 0, duration: 0 });
+  const [resumeOffer, setResumeOffer] = useState<number | null>(null);
+  const resumed = useRef(false);
+  const url = screen.url;
+  const pip = useApp((st) => st.config.pipEnabled);
+  const [inPip, setInPip] = useState(false);
+
+  useEffect(() => {
+    void store.resumeFor(url).then((r) => {
+      if (r && r.pos > 30) setResumeOffer(r.pos);
+    });
+  }, [url]);
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      const c = controls.current;
+      if (!c) return;
+      const p = c.position();
+      setPos(p);
+      if (p.current > 0) store.saveResumePoint(url, p.current, p.duration);
+    }, 5000);
+    return () => clearInterval(t);
+  }, [url]);
+
+  useEffect(() => {
+    const t = setInterval(() => controls.current && setPos(controls.current.position()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    if (!showInfo || resumeOffer != null) return;
+    const t = setTimeout(() => setShowInfo(false), 5000);
+    return () => clearTimeout(t);
+  }, [showInfo, tick, resumeOffer]);
+
+  // jump to the saved spot as soon as the video starts
+  useEffect(() => {
+    if (state === 'playing' && resumeOffer != null && !resumed.current) {
+      resumed.current = true;
+      controls.current?.seekTo(resumeOffer);
+      store.flash(`Resumed at ${clock(resumeOffer)} · press ⏪ or ◀◀ to start over`);
+      setResumeOffer(null);
+    }
+  }, [state, resumeOffer]);
+
+  const onVideoState = useCallback((st: 'loading' | 'playing' | 'error', msg?: string) => {
+    setState(st);
+    if (st === 'error') setError(msg || 'This video could not be played.');
+  }, []);
+
+  const poke = () => {
+    setShowInfo(true);
+    setTick((t) => t + 1);
+  };
+
+  useBack(() => {
+    const c = controls.current;
+    if (c) {
+      const p = c.position();
+      if (p.current > 0) store.saveResumePoint(url, p.current, p.duration);
+    }
+    return false;
+  });
+
+  useRemote((k) => {
+    const c = controls.current;
+    if (!c) return;
+    switch (k) {
+      case 'left':
+        c.seekBy(-10);
+        break;
+      case 'right':
+        c.seekBy(10);
+        break;
+      case 'rewind':
+        c.seekBy(-30);
+        break;
+      case 'fastForward':
+        c.seekBy(30);
+        break;
+      case 'up':
+        c.seekBy(300);
+        break;
+      case 'down':
+        c.seekBy(-300);
+        break;
+      case 'playPause':
+      case 'play':
+      case 'pause':
+        c.togglePause();
+        break;
+      case 'info':
+        break;
+      default:
+        return;
+    }
+    poke();
+  });
+
+  const P = Pressable as any;
+  return (
+    <View style={ps.root}>
+      <VideoSurface
+        uri={url}
+        isHls={/\.m3u8(\?|$)/i.test(url)}
+        userAgent={store.getState().config.userAgent}
+        onState={onVideoState}
+        controlsRef={controls}
+        pip={pip}
+        onPipChange={setInPip}
+      />
+      {!inPip && (
+      <P
+        style={StyleSheet.absoluteFill}
+        focusable
+        hasTVPreferredFocus
+        onPress={() => {
+          // OK pauses/plays like TiviMate's VOD player; taps show the controls
+          if (isTV) controls.current?.togglePause();
+          poke();
+        }}
+      />
+      )}
+      {state === 'loading' && !error && (
+        <View style={ps.centerFill} pointerEvents="none">
+          <ActivityIndicator size="large" color="#fff" />
+        </View>
+      )}
+      {!!error && (
+        <View style={ps.centerFill} pointerEvents="box-none">
+          <View style={ps.errBox}>
+            <Text style={ps.err}>{error}</Text>
+            <Button label="Back" preferred onPress={() => store.back()} />
+          </View>
+        </View>
+      )}
+      {showInfo && !inPip && (
+        <View
+          style={[ps.banner, { paddingBottom: s(16) + insets.bottom, paddingLeft: s(16) + insets.left, paddingRight: s(16) + insets.right }]}
+          pointerEvents="box-none"
+        >
+          <Text style={ps.chTitle} numberOfLines={1}>
+            {screen.title}
+          </Text>
+          {!!screen.subtitle && (
+            <Text style={ps.progTitle} numberOfLines={1}>
+              {screen.subtitle}
+            </Text>
+          )}
+          <Text style={ps.dim}>
+            {clock(pos.current)}
+            {pos.duration ? ` / ${clock(pos.duration)}` : ''}
+            {controls.current?.isPaused() ? '  ·  Paused' : ''}
+          </Text>
+          {pos.duration > 0 && <ProgressBar value={pos.current / pos.duration} />}
+          {isTV ? (
+            <Text style={ps.hint}>◀ ▶ 10 s · ⏪ ⏩ 30 s · ▲ ▼ 5 min · OK pause · Back to exit (resumes later)</Text>
+          ) : (
+            <Row style={{ gap: s(8), marginTop: s(12), flexWrap: 'wrap' }}>
+              <Button label="Back" onPress={() => store.back()} />
+              <Button label="−30s" onPress={() => controls.current?.seekBy(-30)} />
+              <Button label="−10s" onPress={() => controls.current?.seekBy(-10)} />
+              <Button label="⏯" onPress={() => controls.current?.togglePause()} />
+              <Button label="+10s" onPress={() => controls.current?.seekBy(10)} />
+              <Button label="+30s" onPress={() => controls.current?.seekBy(30)} />
+              {Platform.OS !== 'web' && <Button label="⧉ PiP" onPress={() => controls.current?.startPip?.()} />}
+            </Row>
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
 
 /** TiviMate-style side list over the video: groups on the left (press ◀), channels on the right. */
 function ChannelListOverlay({

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Text } from '../ui/AppText';
 import { store, useApp } from '../state/store';
 import { canReplay } from '../core/catchup';
 import { Dialog, SettingRow, SectionLabel, TextPrompt } from '../ui/components';

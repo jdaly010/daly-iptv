@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { Text } from '../ui/AppText';
 import { errText, newPlaylistId, store, useApp } from '../state/store';
 import {
   Button,
@@ -20,10 +21,11 @@ import { st as homeSt, TopBar } from './Home';
 import { ChannelMenu } from './ChannelMenu';
 import { DEFAULT_USER_AGENT, LAYOUT_TEMPLATE_ID, PlaylistSource, type Channel } from '../types';
 
-type Page = 'main' | 'playlists' | 'lineup' | 'groups' | 'group' | 'guide' | 'recording' | 'share' | 'advanced';
+type Page = 'main' | 'account' | 'playlists' | 'lineup' | 'groups' | 'group' | 'guide' | 'recording' | 'share' | 'advanced';
 
 const TITLES: Record<Page, string> = {
   main: 'Settings',
+  account: 'Account & sync',
   playlists: 'Playlists',
   lineup: 'Channel lineup: streams + layout',
   groups: 'Groups & channels',
@@ -51,6 +53,7 @@ export function SettingsScreen() {
           <SettingRow title="‹ Back" onPress={() => setPage(page === 'group' ? 'groups' : 'main')} />
         )}
         {page === 'main' && <MainPage go={setPage} />}
+        {page === 'account' && <AccountPage />}
         {page === 'playlists' && <PlaylistsPage />}
         {page === 'lineup' && <LineupPage />}
         {page === 'groups' && (
@@ -78,9 +81,19 @@ function MainPage({ go }: { go: (p: Page) => void }) {
   const { src, tplPlaylist, useLayout } = store.roles(config);
   const layout = useApp((st) => st.layout);
   const tplName = tplPlaylist?.name ?? (useLayout ? layout?.name ?? 'Shared layout' : 'none');
+  const account = useApp((st) => st.account);
   return (
     <View>
-      <SettingRow preferred title="Playlists" subtitle={`${config.playlists.length} added`} onPress={() => go('playlists')} />
+      <SettingRow
+        preferred
+        title="Account & sync"
+        subtitle={account ? `Signed in as ${account}` : 'Sign in to keep this setup the same on all your devices'}
+        onPress={() => go('account')}
+      />
+      {store.recordingSupported && (
+        <SettingRow title="Recordings" subtitle="Recorded and scheduled shows" onPress={() => store.navigate({ name: 'recordings' })} />
+      )}
+      <SettingRow title="Playlists" subtitle={`${config.playlists.length} added`} onPress={() => go('playlists')} />
       <SettingRow
         title="Channel lineup: streams + layout"
         subtitle={src ? `Streams from ${src.name} · Groups & order from ${tplName}` : 'Add a playlist first'}
@@ -100,6 +113,83 @@ function MainPage({ go }: { go: (p: Page) => void }) {
         subtitle="Also happens automatically every 6 hours"
         onPress={() => store.refresh()}
       />
+    </View>
+  );
+}
+
+function AccountPage() {
+  const account = useApp((st) => st.account);
+  const status = useApp((st) => st.syncStatus);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const run = async (fn: () => Promise<void>, ok?: string) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await fn();
+      if (ok) setMsg(ok);
+    } catch (e) {
+      setMsg(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!store.syncAvailable) {
+    return (
+      <Text style={{ color: colors.textDim, fontSize: font.body }}>
+        Sync isn’t switched on in this version of the app yet. It needs the free Firebase project described in the README
+        (“Account sync”). Once it’s set up, sign-in appears here.
+      </Text>
+    );
+  }
+  if (account) {
+    return (
+      <View>
+        <Text style={{ color: colors.text, fontSize: font.heading, fontWeight: '700', margin: s(6) }}>{account}</Text>
+        <Text style={{ color: colors.textDim, fontSize: font.small, marginHorizontal: s(6), marginBottom: s(10) }}>
+          {status || 'Connected'} · Playlists, logins, layout, groups, favorites and where you stopped in movies and shows stay the
+          same on every device signed in to this account. Recordings stay on the device that made them.
+        </Text>
+        <SettingRow preferred title={busy ? 'Syncing…' : 'Sync now'} onPress={() => run(() => store.syncNow(), 'Up to date.')} />
+        <SettingRow title="Sign out" subtitle="This device keeps its current setup" onPress={() => run(() => store.signOut())} />
+        {!!msg && <Text style={{ color: colors.textDim, margin: s(6) }}>{msg}</Text>}
+      </View>
+    );
+  }
+  return (
+    <View>
+      <Text style={{ color: colors.textDim, fontSize: font.small, marginBottom: s(10) }}>
+        One account keeps your playlists, layout, favorites and progress the same on your phone, tablet, PC and TV box. Each family
+        member should make their own account.
+      </Text>
+      <Field label="Email" value={email} onChange={setEmail} placeholder="you@example.com" />
+      <Field label="Password (6+ characters)" value={password} onChange={setPassword} secure />
+      <Row style={{ gap: s(8), flexWrap: 'wrap', marginTop: s(4) }}>
+        <Button
+          label="Sign in"
+          kind="primary"
+          preferred
+          disabled={busy || !email || !password}
+          onPress={() => run(() => store.signIn(email, password))}
+        />
+        <Button
+          label="Create account"
+          disabled={busy || !email || password.length < 6}
+          onPress={() => run(() => store.createAccount(email, password), 'Account created. This device’s setup is now saved to it.')}
+        />
+        <Button
+          label="Forgot password"
+          disabled={busy || !email}
+          onPress={() => run(() => store.resetPassword(email), 'Check your email for a reset link.')}
+        />
+      </Row>
+      <Text style={{ color: colors.textDim, fontSize: font.small, marginTop: s(10) }}>
+        Signing in on a device replaces its settings with your account’s. Creating an account saves this device’s current setup to it.
+      </Text>
+      {busy && <Text style={{ color: colors.textDim, margin: s(6) }}>Working…</Text>}
+      {!!msg && <Text style={{ color: colors.warn, margin: s(6) }}>{msg}</Text>}
     </View>
   );
 }
@@ -240,6 +330,16 @@ function LineupPage() {
         />
       )}
       {!!stats && <Text style={{ color: colors.good, fontSize: font.small, margin: s(6) }}>{stats}</Text>}
+      <SectionLabel text="Movies & shows from" />
+      {config.playlists.map((p) => (
+        <RadioRow
+          key={p.id}
+          title={p.name}
+          subtitle={p.type === 'xtream' ? 'Uses the provider’s movie and series library' : 'Uses movie/series entries in the M3U'}
+          checked={(store.vodPlaylist()?.id ?? '') === p.id}
+          onPress={() => void store.updateConfig((c) => ({ ...c, vodSourceId: p.id }), 'none')}
+        />
+      ))}
       <SectionLabel text="Options" />
       <ToggleRow
         title="Hide channels that aren’t in the layout"
@@ -503,6 +603,12 @@ function AdvancedPage() {
         onPress={() => setUa(true)}
       />
       <SettingRow title="Reset user agent" subtitle={DEFAULT_USER_AGENT} onPress={() => void store.updateConfig((c) => ({ ...c, userAgent: DEFAULT_USER_AGENT }), 'none')} />
+      <ToggleRow
+        title="Picture-in-picture"
+        subtitle="Keep watching in a small floating window when you switch to another app (phones and tablets)"
+        value={config.pipEnabled}
+        onChange={(v) => void store.updateConfig((c) => ({ ...c, pipEnabled: v }), 'none')}
+      />
       <SettingRow title="Clear cached playlists & guide" subtitle="Downloads everything fresh" onPress={() => void store.clearAllCaches()} />
       <Text style={{ color: colors.textDim, fontSize: font.small, marginTop: s(12) }}>
         Daly IPTV is a player only: it doesn’t provide any channels. Each person needs their own subscription from their provider.

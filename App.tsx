@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
-import { BackHandler, Platform, StyleSheet } from 'react-native';
+import { BackHandler, Platform, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { store, useApp } from './src/state/store';
 import { handleBack } from './src/ui/back';
 import { colors } from './src/ui/theme';
@@ -10,6 +10,10 @@ import { GuideScreen } from './src/screens/Guide';
 import { SettingsScreen } from './src/screens/Settings';
 import { RecordingsScreen } from './src/screens/Recordings';
 import { PlayerScreenView } from './src/screens/Player';
+import { SeriesScreen, VodScreen } from './src/screens/Vod';
+import { SearchScreen } from './src/screens/Search';
+import { BottomNav } from './src/ui/BottomNav';
+import { useMobileNav } from './src/ui/nav';
 
 function goBack(): boolean {
   if (handleBack()) return true;
@@ -45,6 +49,15 @@ export default function App() {
     case 'recordings':
       content = <RecordingsScreen />;
       break;
+    case 'vod':
+      content = <VodScreen key={screen.kind} kind={screen.kind} />;
+      break;
+    case 'search':
+      content = <SearchScreen />;
+      break;
+    case 'series':
+      content = <SeriesScreen key={screen.item.id} item={screen.item} />;
+      break;
     case 'player':
       content = <PlayerScreenView key={JSON.stringify(screen)} screen={screen} />;
       break;
@@ -55,8 +68,23 @@ export default function App() {
   return (
     <SafeAreaProvider style={styles.root}>
       <StatusBar style="light" hidden={screen.name === 'player'} />
-      {content}
+      <Shell showNav={screen.name !== 'player'}>{content}</Shell>
     </SafeAreaProvider>
+  );
+}
+
+/** Phones get the bottom tab bar; screens above it don't need the bottom safe-area gap. */
+function Shell({ showNav, children }: { showNav: boolean; children: React.ReactNode }) {
+  const mobileNav = useMobileNav();
+  const insets = useSafeAreaInsets();
+  if (!(mobileNav && showNav)) return <>{children}</>;
+  return (
+    <View style={{ flex: 1 }}>
+      <SafeAreaInsetsContext.Provider value={{ ...insets, bottom: 0 }}>
+        <View style={{ flex: 1 }}>{children}</View>
+      </SafeAreaInsetsContext.Provider>
+      <BottomNav />
+    </View>
   );
 }
 

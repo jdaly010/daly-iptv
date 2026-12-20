@@ -1,5 +1,13 @@
 import type { RawChannel } from '../types';
 
+/** True if an M3U entry is a movie or show episode rather than a live channel. */
+export function vodKindOfUrl(url: string): 'movie' | 'series' | null {
+  const u = url.toLowerCase();
+  if (/\/(movie|movies|vod)\//.test(u)) return 'movie';
+  if (/\/series\//.test(u)) return 'series';
+  return null;
+}
+
 const ATTR_RE = /([A-Za-z0-9_-]+)="([^"]*)"/g;
 
 function attrs(line: string): Record<string, string> {
@@ -27,6 +35,9 @@ function displayName(info: string): string {
  */
 export class M3uParser {
   channels: RawChannel[] = [];
+  /** Movie and show entries are kept apart from live channels (Movies / Shows sections). */
+  vodMovies: RawChannel[] = [];
+  vodEpisodes: RawChannel[] = [];
   headerEpgUrls: string[] = [];
   private buf = '';
   private info: string | null = null;
@@ -68,7 +79,13 @@ export class M3uParser {
     } else if (line.startsWith('#')) {
       // other directives (#EXTVLCOPT etc.) are ignored
     } else {
-      if (this.info) this.channels.push(this.build(this.info, line));
+      if (this.info) {
+        const ch = this.build(this.info, line);
+        const kind = vodKindOfUrl(ch.url);
+        if (kind === 'movie') this.vodMovies.push(ch);
+        else if (kind === 'series') this.vodEpisodes.push(ch);
+        else this.channels.push(ch);
+      }
       this.info = null;
       this.extGroup = null;
     }
