@@ -37,12 +37,20 @@ function startServer() {
 
 async function createWindow() {
   const port = await startServer();
-  // Many IPTV providers only answer media-player user agents.
+  // Many IPTV providers only answer media-player user agents. The app sends the
+  // user agent chosen in Settings › Advanced as X-Daly-UA; it's applied to every
+  // request (playlists, guides and the video streams themselves).
+  let userAgent = 'VLC/3.0.20 LibVLC/3.0.20';
   session.defaultSession.webRequest.onBeforeSendHeaders((details, cb) => {
-    if (!details.url.startsWith(`http://127.0.0.1:${port}`)) {
-      details.requestHeaders['User-Agent'] = 'VLC/3.0.20 LibVLC/3.0.20';
+    const h = details.requestHeaders;
+    const chosen = h['X-Daly-UA'] || h['x-daly-ua'];
+    if (chosen) {
+      userAgent = chosen;
+      delete h['X-Daly-UA'];
+      delete h['x-daly-ua'];
     }
-    cb({ requestHeaders: details.requestHeaders });
+    if (!details.url.startsWith(`http://127.0.0.1:${port}`)) h['User-Agent'] = userAgent;
+    cb({ requestHeaders: h });
   });
   const win = new BrowserWindow({
     width: 1400,

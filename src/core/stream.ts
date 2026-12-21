@@ -16,8 +16,10 @@ export interface StreamOptions {
 
 function doFetch(url: string, userAgent: string, signal?: AbortSignal) {
   if (Platform.OS === 'web') {
-    // browsers don't allow setting User-Agent
-    return globalThis.fetch(url, { signal });
+    // browsers don't allow setting User-Agent; the PC (desktop) app swaps this header in for it.
+    // Plain browsers would reject the extra header, so only send it inside the desktop app.
+    const inDesktopApp = typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent);
+    return globalThis.fetch(url, inDesktopApp ? { signal, headers: { 'X-Daly-UA': userAgent } } : { signal });
   }
   return expoFetch(url, { headers: { 'User-Agent': userAgent }, signal });
 }

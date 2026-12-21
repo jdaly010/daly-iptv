@@ -527,6 +527,19 @@ class Store {
     }));
   }
 
+  /** Hides every group whose shown name passes the test; returns how many. */
+  hideGroupsMatching(test: (title: string) => boolean): number {
+    const ids = this.state.groups.filter((g) => !g.hidden && test(g.title)).map((g) => g.id);
+    if (ids.length) {
+      void this.updateConfig((c) => ({ ...c, hiddenGroups: Array.from(new Set([...c.hiddenGroups, ...ids])) }));
+    }
+    return ids.length;
+  }
+
+  showAllGroups() {
+    void this.updateConfig((c) => ({ ...c, hiddenGroups: [] }));
+  }
+
   hideAllGroupsExcept(keep: string[]) {
     const keepSet = new Set(keep);
     void this.updateConfig((c) => ({
@@ -579,8 +592,13 @@ class Store {
   }
 
   async importLayoutUrl(url: string) {
-    const text = await fetchText(url.trim(), this.state.config.userAgent);
-    await this.importLayoutText(text);
+    const text = await fetchText(directDownloadLink(url), this.state.config.userAgent);
+    await this.importLayoutText(checkNotWebPage(text));
+  }
+
+  async importSettingsUrl(url: string) {
+    const text = await fetchText(directDownloadLink(url), this.state.config.userAgent);
+    await this.importSettings(checkNotWebPage(text));
   }
 
   // ---------- settings backup ----------
@@ -900,6 +918,22 @@ class Store {
         this.activeRecordings.delete(r.id);
       });
   }
+}
+
+/** Turns Google Drive / Dropbox share links into direct file downloads. */
+export function directDownloadLink(url: string): string {
+  const u = url.trim();
+  const drive = /drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:[^#]*&)?id=)([A-Za-z0-9_-]{10,})/.exec(u);
+  if (drive) return `https://drive.usercontent.google.com/download?id=${drive[1]}&export=download&confirm=t`;
+  if (/dropbox\.com\//.test(u)) return u.replace(/([?&])dl=0/, '$1dl=1').replace(/^(?!.*[?&]dl=1)(.*)$/, (m) => m + (m.includes('?') ? '&dl=1' : '?dl=1'));
+  return u;
+}
+
+function checkNotWebPage(text: string): string {
+  if (/^\s*</.test(text)) {
+    throw new Error('That link opened a web page instead of the file. Make sure the file is shared as “Anyone with the link”, then try again.');
+  }
+  return text;
 }
 
 export function errText(e: unknown): string {

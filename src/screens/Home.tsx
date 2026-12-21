@@ -5,6 +5,7 @@ import { store, useApp } from '../state/store';
 import { Button, Focusable, Logo, ProgressBar, Row } from '../ui/components';
 import { colors, font, fmtTime, isTV, s } from '../ui/theme';
 import { ChannelMenu } from './ChannelMenu';
+import { GroupMenu } from './GroupMenu';
 import { useMobileNav } from '../ui/nav';
 import { useBack } from '../ui/back';
 import { PreviewPlayer, NowInfo } from './Preview';
@@ -142,6 +143,7 @@ export function HomeScreen() {
   const [selectedId, setSelectedId] = useState<string | null>(config.lastGroupId);
   const selected = groups.find((g) => g.id === selectedId) ?? groups[0];
   const [menuFor, setMenuFor] = useState<Channel | null>(null);
+  const [groupMenu, setGroupMenu] = useState<Group | null>(null);
   // phones: the left side shows either the group list or one group's channels
   const [pane, setPane] = useState<'groups' | 'channels'>('channels');
   const exitArmed = useRef(0);
@@ -151,7 +153,7 @@ export function HomeScreen() {
 
   // Back: channels → groups list → "press again to exit" (like TiviMate / Televizo)
   useBack(() => {
-    if (menuFor) return false;
+    if (menuFor || groupMenu) return false;
     if (!wide && pane === 'channels') {
       setPane('groups');
       return true;
@@ -196,6 +198,7 @@ export function HomeScreen() {
       selected={g.id === selected?.id}
       preferred={index === 0 && isTV}
       onPress={() => setSelectedId(g.id)}
+      onLongPress={() => setGroupMenu(g)}
       onFocus={isTV ? () => setSelectedId(g.id) : undefined}
       style={wide ? st.groupRow : st.groupChip}
     >
@@ -271,6 +274,7 @@ export function HomeScreen() {
                         setSelectedId(item.id);
                         setPane('channels');
                       }}
+                      onLongPress={() => setGroupMenu(item)}
                     >
                       {(f) => (
                         <Row>
@@ -303,6 +307,7 @@ export function HomeScreen() {
           </Row>
         </View>
       )}
+      {groupMenu && <GroupMenu group={groupMenu} onClose={() => setGroupMenu(null)} />}
       {menuFor && selected && <ChannelMenu channel={menuFor} groupId={selected.id} onClose={() => setMenuFor(null)} />}
     </Screen>
   );

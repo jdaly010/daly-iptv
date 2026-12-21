@@ -360,11 +360,38 @@ function LineupPage() {
 function GroupsPage({ open }: { open: (id: string) => void }) {
   const groups = useApp((st) => st.groups);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [keyword, setKeyword] = useState(false);
   return (
     <View>
       <Text style={{ color: colors.textDim, fontSize: font.small, marginBottom: s(8) }}>
-        Select a group to hide, rename or move it, or to manage its channels.
+        Select a group to hide, rename or move it, or to manage its channels. Tip: long-press (or hold OK on) a group in the
+        channel list to hide it straight from there.
       </Text>
+      <SettingRow
+        title="Hide groups by word…"
+        subtitle="E.g. “PL|”, “4K” or “Spanish”: hides every group whose name contains it"
+        onPress={() => setKeyword(true)}
+      />
+      {groups.some((g) => g.hidden) && (
+        <SettingRow
+          title={`Show all hidden groups (${groups.filter((g) => g.hidden).length})`}
+          onPress={() => store.showAllGroups()}
+        />
+      )}
+      <TextPrompt
+        visible={keyword}
+        title="Hide groups by word"
+        label="Hide every group containing"
+        initial=""
+        onClose={() => setKeyword(false)}
+        onDone={(v) => {
+          setKeyword(false);
+          const w = v.trim().toLowerCase();
+          if (!w) return;
+          const n = store.hideGroupsMatching((t) => t.toLowerCase().includes(w));
+          store.flash(n ? `Hid ${n} group${n === 1 ? '' : 's'}` : `No groups contain “${v.trim()}”`);
+        }}
+      />
       {groups.map((g, i) => (
         <SettingRow
           key={g.id}
@@ -582,8 +609,7 @@ function SharePage() {
         onDone={(url) => {
           setPrompt(null);
           void run(async () => {
-            const res = await fetch(url.trim());
-            await store.importSettings(await res.text());
+            await store.importSettingsUrl(url);
           });
         }}
       />

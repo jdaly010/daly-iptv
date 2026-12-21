@@ -191,5 +191,9 @@ const res5 = buildLineup(neu.channels, layoutToRaw(sl), { ...cfg, hideUnmatched:
 eq('studio lineup', res5.groups.map((g) => [g.id, g.channels.map((c) => c.name)]), [['My Sports', ['ESPN', 'Fox Sports One']]]);
 eq('studio roundtrip', parseLayout(JSON.stringify(sl)).groups[0].aliases?.[1], ['foxsportsone', 'foxsports1']);
 
+// divider entries are hidden
+const div = parseM3uText('#EXTM3U\n#EXTINF:-1 group-title="US",##### ENTERTAINMENT #####\nhttp://x/0\n#EXTINF:-1 group-title="US",US| A&E HD\nhttp://x/1\n#EXTINF:-1 group-title="US",--- SPORTS ---\nhttp://x/2\n');
+eq('dividers hidden', buildLineup(div.channels, null, defaultConfig()).groups[0].channels.map((c) => c.name), ['US| A&E HD']);
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails ? 1 : 0);

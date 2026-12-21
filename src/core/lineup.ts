@@ -90,6 +90,12 @@ export class TemplateIndex {
   }
 }
 
+/** Fake "channels" providers use as headings, e.g. "##### ENTERTAINMENT #####" or "--- SPORTS ---". */
+export function isDivider(name: string): boolean {
+  const n = name.trim();
+  return /^[#=*~_•★-]{3,}/.test(n) && /[#=*~_•★-]{3,}$/.test(n);
+}
+
 export interface BuildResult {
   groups: Group[];
   stats: string | null;
@@ -130,6 +136,7 @@ export function buildLineup(
   let matched = 0;
 
   source.forEach((rc, i) => {
+    if (isDivider(rc.name)) return;
     const base = rc.name.trim().toLowerCase();
     const n = (usedKeys.get(base) ?? 0) + 1;
     usedKeys.set(base, n);
