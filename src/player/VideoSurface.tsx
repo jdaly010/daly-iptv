@@ -1,6 +1,6 @@
 // Android / iOS / TV video surface (ExoPlayer on Android via expo-video).
 import React, { useEffect, useImperativeHandle, useRef } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEventListener } from 'expo';
 import type { VideoSurfaceProps } from './types';
@@ -61,7 +61,11 @@ export function VideoSurface({ uri, isHls, userAgent, onState, controlsRef, pip,
     [player],
   );
 
+  // On TV boxes the video itself must never take the remote's focus (it shows no
+  // highlight, so the cursor would seem to vanish): block focus for it and its children.
+  const NoFocusView = View as any;
   return (
+    <NoFocusView style={StyleSheet.absoluteFill} tvFocusable={false} focusable={false} pointerEvents="none">
     <VideoView
       ref={viewRef}
       player={player}
@@ -73,5 +77,6 @@ export function VideoSurface({ uri, isHls, userAgent, onState, controlsRef, pip,
       onPictureInPictureStart={() => onPipChange?.(true)}
       onPictureInPictureStop={() => onPipChange?.(false)}
     />
+    </NoFocusView>
   );
 }

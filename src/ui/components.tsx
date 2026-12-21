@@ -20,27 +20,37 @@ export interface FocusableProps {
 /** A button-like row that works with TV remotes, touch, mouse and keyboard. */
 export function Focusable(props: FocusableProps) {
   const { onPress, onLongPress, onFocus, selected, preferred, disabled, style, focusedStyle, children } = props;
+  // track focus ourselves too, so the highlight never depends on one code path
+  const [hasFocus, setHasFocus] = useState(false);
   const P = Pressable as any; // tvOS/Android TV props (focused state, hasTVPreferredFocus) aren't in the base typings
   return (
     <P
       onPress={onPress}
       onLongPress={onLongPress}
-      onFocus={onFocus}
+      onFocus={() => {
+        setHasFocus(true);
+        onFocus?.();
+      }}
+      onBlur={() => setHasFocus(false)}
       disabled={disabled}
       hasTVPreferredFocus={preferred}
       delayLongPress={600}
-      style={(state: { pressed: boolean; focused?: boolean; hovered?: boolean }) => [
-        styles.base,
-        selected && styles.selected,
-        (state.focused || state.hovered) && styles.focused,
-        state.pressed && styles.pressed,
-        disabled && { opacity: 0.4 },
-        style,
-        state.focused && focusedStyle,
-      ]}
+      style={(state: { pressed: boolean; focused?: boolean; hovered?: boolean }) => {
+        const f = !!state.focused || hasFocus;
+        return [
+          styles.base,
+          selected && styles.selected,
+          (f || state.hovered) && styles.focused,
+          f && isTV && styles.tvFocused,
+          state.pressed && styles.pressed,
+          disabled && { opacity: 0.4 },
+          style,
+          f && focusedStyle,
+        ];
+      }}
     >
       {(state: { focused?: boolean }) =>
-        typeof children === 'function' ? (children as (f: boolean) => React.ReactNode)(!!state.focused) : children
+        typeof children === 'function' ? (children as (f: boolean) => React.ReactNode)(!!state.focused || hasFocus) : children
       }
     </P>
   );
@@ -290,9 +300,20 @@ export function TextPrompt({
 }
 
 export const styles = StyleSheet.create({
-  base: { borderRadius: 8, borderWidth: 2, borderColor: 'transparent' },
+  base: { borderRadius: 8, borderWidth: isTV ? 3 : 2, borderColor: 'transparent' },
   selected: { backgroundColor: colors.selected },
   focused: { backgroundColor: colors.accent, borderColor: '#00e5ff' },
+  // TVs are watched from across the room: make the cursor impossible to miss
+  tvFocused: {
+    borderColor: '#ffffff',
+    transform: [{ scale: 1.04 }],
+    shadowColor: '#00e5ff',
+    shadowOpacity: 0.9,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 8,
+    zIndex: 2,
+  },
   pressed: { opacity: 0.85 },
   button: {
     paddingHorizontal: s(16),
